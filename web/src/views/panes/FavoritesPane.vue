@@ -1,9 +1,9 @@
 <template>
-  <v-sheet class="wx-chat-surface wx-panes" flat>
-    <div class="wx-pane-bar wx-chat-bar">
+  <v-sheet class="bg-background d-flex flex-column h-100 overflow-hidden" flat>
+    <v-toolbar density="compact" flat border="b">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
       <v-toolbar-title class="text-body-large font-weight-medium">{{ t('me.favorites') }}</v-toolbar-title>
-    </div>
+    </v-toolbar>
 
     <div v-if="loading" class="d-flex justify-center py-8">
       <v-progress-circular color="primary" indeterminate />
@@ -15,9 +15,8 @@
       <div class="text-body-small mt-1">{{ t('me.favorites.emptyHint') }}</div>
     </div>
 
-    <div v-else class="wx-fav-bg flex-grow-1 overflow-y-auto wx-scroll pa-2">
-      <div class="wx-fav-panel">
-        <v-list bg-color="surface" class="wx-fav-list">
+    <div v-else class="flex-grow-1 overflow-y-auto pa-2">
+        <v-list bg-color="surface" rounded="lg">
           <v-list-item v-for="f in items" :key="f.id" @click="open(f)">
             <template #prepend>
               <v-avatar :color="f.targetType === 'moment' ? 'primary' : 'secondary'" :size="40">
@@ -39,7 +38,6 @@
             </template>
           </v-list-item>
         </v-list>
-      </div>
     </div>
 
     <v-snackbar v-model="snack" :timeout="1500">{{ snackMsg }}</v-snackbar>
@@ -115,18 +113,3 @@
     smartBack({ name: 'me' })
   }
 </script>
-
-<style scoped>
-.wx-fav-bg {
-  background: #ededed;
-}
-
-.wx-fav-panel {
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.v-theme--dark .wx-fav-bg {
-  background: #121212;
-}
-</style>

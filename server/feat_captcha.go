@@ -566,7 +566,13 @@ func registerSliderRoutes(mux *http.ServeMux, a *App) {
 
 func (a *App) captchaRateLimited(w http.ResponseWriter, ip string) bool {
 	var retry int
-	if a.ActionRL.IsOverLimit("captcha", ip, captchaRateLimit, captchaRateWindow, &retry) {
+	over := a.ActionRL.IsOverLimit("captcha", ip, captchaRateLimit, captchaRateWindow, &retry)
+	if !over {
+		if sk := ipSubnetKey(ip); sk != "" {
+			over = a.ActionRL.IsOverLimit("captcha", "net:"+sk, 120, captchaRateWindow, &retry)
+		}
+	}
+	if over {
 		if retry < 1 {
 			retry = 1
 		}

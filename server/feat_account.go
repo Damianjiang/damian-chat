@@ -38,6 +38,14 @@ type changePasswordRequest struct {
 	PassToken   *string
 }
 
+func privacySnapshot(u *User) map[string]bool {
+	out := make(map[string]bool, len(knownPrivacyKeys))
+	for k := range knownPrivacyKeys {
+		out[k] = privacyOn(u, k)
+	}
+	return out
+}
+
 func publicProfile(u *User, isFriend bool) map[string]any {
 	allow := func(key string) bool {
 		v, ok := u.Privacy[key]
@@ -68,6 +76,7 @@ func publicProfile(u *User, isFriend bool) map[string]any {
 		"signature": signature,
 		"region":    u.Region,
 		"gender":    u.Gender,
+		"online":    false,
 	}
 }
 
@@ -78,6 +87,7 @@ func selfProfile(u *User) map[string]any {
 	p["wxIdPrompted"] = u.WxIdPrompted
 	p["email"] = u.Email
 	p["createdAt"] = u.CreatedAt
+	p["privacy"] = privacySnapshot(u)
 	return p
 }
 
@@ -125,7 +135,7 @@ func (a *App) handleUserById(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.Id == me {
-		prof := publicProfile(u, true)
+		prof := selfProfile(u)
 		a.Store.Unlock()
 		ok(w, prof)
 		return
@@ -138,6 +148,7 @@ func (a *App) handleUserById(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	prof := publicProfile(u, isFriend)
+	prof["online"] = a.Store.visibleOnlineLocked(me, id)
 	a.Store.Unlock()
 	ok(w, prof)
 }
@@ -299,6 +310,10 @@ func (a *App) handleBindEmail(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "请输入正确的邮箱地址")
 		return
 	}
+	if a.Sec.BlockTempEmail && isDisposableEmail(email) {
+		fail(w, http.StatusBadRequest, "不支持临时邮箱或一次性邮箱，请使用常用邮箱")
+		return
+	}
 
 	ip := clientIP(r)
 	bindPwdFailsMu.Lock()
@@ -347,7 +362,7 @@ func (a *App) handleBindEmail(w http.ResponseWriter, r *http.Request) {
 	delete(bindPwdFails, me)
 	bindPwdFailsMu.Unlock()
 
-	if codeErr := a.EmailCodes.Verify(email, req.Code); codeErr != "" {
+	if codeErr := a.EmailCodes.Verify(email, req.Code, "bind"); codeErr != "" {
 		fail(w, http.StatusBadRequest, codeErr)
 		return
 	}
@@ -613,6 +628,7 @@ func (a *App) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	if req.Avatar != nil {
 		u.Avatar = avatar
 	}
+	oldShowOnline := privacyOn(u, "showOnline")
 	if req.Privacy != nil {
 		if u.Privacy == nil {
 			u.Privacy = map[string]bool{}
@@ -623,10 +639,14 @@ func (a *App) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	prof := publicProfile(u, true)
+	newShowOnline := privacyOn(u, "showOnline")
+	prof := selfProfile(u)
 	a.Store.MarkDirty()
 	a.Store.Unlock()
 
+	if oldShowOnline != newShowOnline && a.Hub != nil {
+		a.Hub.BroadcastPresence(me)
+	}
 	a.ActionRL.Hit("profile-write", me, 10*time.Minute)
 	if identityTouch {
 		a.ActionRL.Hit("profile-identity", me, 10*time.Minute)

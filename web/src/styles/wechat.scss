@@ -51,9 +51,7 @@ body,
 
 /* Global typography tweaks */
 .v-application {
-  /* 末尾追加各平台表情字体：按「逐字符回退」，中文走雅黑/苹方，
-     表情码点没有字形时落到系统表情字体 —— 修掉「表情面板/大表情渲染成空白豆腐块」。
-     （此前只有 CJK+Roboto，Windows 上 Microsoft YaHei 无表情字形 → 全部空白） */
+  /* 中文与各平台表情字体逐字符回退 */
   font-family: 'PingFang SC', 'Microsoft YaHei', Roboto,
     'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji', sans-serif !important;
 }
@@ -106,16 +104,12 @@ body,
   word-break: break-word;
   overflow-wrap: anywhere;
   position: relative;
-  /* ★ 之前漏掉背景色，气泡渲染成完全透明 —— 这里补齐 */
+  /* 默认背景 */
   background: #fff;
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.05);
 }
 
-/* 气泡背景/文字全走 Vuetify 主题 token（--v-theme-wechat-*），明暗自动翻转。
-   ★ 单一事实来源 = 这组 token；暗色**不依赖** .v-theme--dark 类（本项目暗色是 CSS 变量驱动，
-   该类未挂到气泡祖先链上，旧的一堆 `.v-theme--dark .wx-bubble--*` 写死 #2c2c2e/#E5E5E5 的覆盖
-   全是死代码，且和 token 值颜色分叉，已删）。亮：me #95EC69 底黑字 / other 白底黑字；
-   暗：me #2B5E3F 底浅字 / other #26282C 底浅字 —— 全靠 token 翻转。 */
+/* 气泡颜色统一走主题 token，明暗自动翻转 */
 .wx-bubble--me {
   background: rgb(var(--v-theme-wechat-bubble-me));
   color: rgb(var(--v-theme-wechat-text-primary));
@@ -219,9 +213,7 @@ body,
   }
 }
 
-/* Message file card：背景 + 文字全走 Vuetify 主题 token（与气泡同一机制——暗色靠 CSS 变量翻转，
-   不依赖 .v-theme--dark 类（该类未挂到卡片祖先链上，旧的 `.v-theme--dark & { color:#E5E5E5 }`
-   是死代码，已删；此前暗色下我的文件卡=深绿底+黑字，看不清，同气泡同病））。 */
+/* 文件卡片颜色统一走主题 token */
 .wx-file-card {
   display: flex;
   align-items: center;
@@ -230,9 +222,11 @@ body,
   border-radius: var(--wx-bubble-radius);
   background: rgb(var(--v-theme-wechat-bubble-me));
   color: rgb(var(--v-theme-wechat-text-primary));
-  /* 手机/窄列：固定 200px 会把文件卡撑爆气泡 → 用 min(200px,100%) 限到父级宽度内 */
-  min-width: min(200px, 100%);
+  width: 260px;
+  min-width: 0;
   max-width: 100%;
+  height: 64px;
+  overflow: hidden;
   box-sizing: border-box;
 
   &--other {
@@ -390,10 +384,7 @@ body,
   }
 }
 
-/* 按钮统一：默认 4px 矩形（微信风格）。
-   ★ 用 !important 压住 Vuetify 默认圆角的同时必须留一个"逃生口"，
-     否则有意做成大圆角的按钮会被一起压平 —— 此前 .wx-login-btn 的
-     border-radius: 10px 就是被这条静默吃掉、一直没生效。 */
+/* 按钮统一 4px 圆角；大圆角主按钮使用 .wx-btn-soft */
 .v-btn {
   border-radius: 4px !important;
   text-transform: none;
@@ -424,8 +415,13 @@ body,
 }
 
 /* 聊天页内搜索行（查找聊天记录）：紧凑灰色胶囊输入 */
+.wx-search-row {
+  flex: 0 0 auto;
+}
+
 .wx-search-bar {
   flex: 0 0 auto;
+  min-width: 0;
 
   .v-field {
     border-radius: 6px;
@@ -476,168 +472,21 @@ body,
   }
 }
 
-/* ============================================================
-   动效系统（Motion）
-   四条硬规则：
-   1. 只动 transform / opacity —— 走 GPU 合成层，不触发 layout / paint。
-      （filter:blur 绝不用在页面过渡上：过渡期间对大块 DOM 每帧离屏重绘，
-        是掉帧主源且会让文字发糊。）
-   2. 全站共用同一套曲线与时长 token —— 一致才有"整体感"。
-   3. 进场动画一律 animation-fill-mode: backwards，绝不用 both。
-      both 的 forwards 会在动画结束后继续锁定 transform，
-      使 :active 的按压缩放永久失效（这是一个很隐蔽的老 bug）。
-   4. 尊重 prefers-reduced-motion。
-   ============================================================ */
+/* Material / Vuetify 标准缓动与时长 */
 
 :root {
-  /* 曲线：iOS 推入（快起慢落）/ 回弹（先快后缓）/ 标准对称 */
-  --wx-ease: cubic-bezier(0.32, 0.72, 0, 1);
-  --wx-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --wx-ease-in-out: cubic-bezier(0.42, 0, 0.32, 1);
+  /* Material / Vuetify 标准缓动与时长 */
+  --wx-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --wx-ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --wx-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
-  /* 时长：微交互 / 常规 / 常规偏慢 / 页面级 */
-  --wx-dur-xs: 0.12s;
-  --wx-dur-sm: 0.18s;
-  --wx-dur-md: 0.26s;
-  --wx-dur-lg: 0.34s;
+  --wx-dur-xs: 0.1s;
+  --wx-dur-sm: 0.15s;
+  --wx-dur-md: 0.2s;
+  --wx-dur-lg: 0.3s;
 }
 
-/* ---------- 手机整页：iOS 式推入（前进）/ 推出（返回） ----------
-   新页从屏幕右缘整页推入，旧页向左退 26% 并压暗 —— 位移足够大，
-   才会被读成"换页"而不是"抖了一下"（此前 48px 太小，观感像抖动）。
-   两页绝对定位叠放（见 WeChatAppShell），退出页 z-index 低于进入页。 */
-.wx-push-enter-active {
-  transition: transform var(--wx-dur-lg) var(--wx-ease);
-  will-change: transform;
-  z-index: 2;
-}
-
-.wx-push-leave-active {
-  transition:
-    transform var(--wx-dur-md) var(--wx-ease),
-    opacity var(--wx-dur-md) linear;
-  will-change: transform, opacity;
-  z-index: 1;
-}
-
-.wx-push-enter-from {
-  transform: translateX(100%);
-}
-
-.wx-push-leave-to {
-  transform: translateX(-26%);
-  opacity: 0.55;
-}
-
-/* 返回（pop）：方向相反 —— 当前页整页推回右侧，上一页从左缘归位 */
-.wx-pop-enter-active {
-  transition:
-    transform var(--wx-dur-md) var(--wx-ease),
-    opacity var(--wx-dur-md) linear;
-  will-change: transform, opacity;
-  z-index: 1;
-}
-
-.wx-pop-leave-active {
-  transition: transform var(--wx-dur-lg) var(--wx-ease);
-  will-change: transform;
-  z-index: 2;
-}
-
-.wx-pop-enter-from {
-  transform: translateX(-26%);
-  opacity: 0.55;
-}
-
-.wx-pop-leave-to {
-  transform: translateX(100%);
-}
-
-/* ---------- 桌面中列（聊天/通讯录/朋友圈…切换）：轻快淡入 + 微上移 ---------- */
-.wx-fade-enter-active {
-  transition:
-    opacity var(--wx-dur-sm) ease,
-    transform var(--wx-dur-md) var(--wx-ease-out);
-  will-change: transform, opacity;
-}
-
-.wx-fade-leave-active {
-  transition: opacity var(--wx-dur-xs) ease;
-}
-
-.wx-fade-enter-from {
-  opacity: 0;
-  transform: translateY(8px);
-}
-
-.wx-fade-leave-to {
-  opacity: 0;
-}
-
-/* ---------- 桌面右列（详情页）：右侧滑入 ---------- */
-.wx-slide-enter-active {
-  transition:
-    transform var(--wx-dur-md) var(--wx-ease),
-    opacity var(--wx-dur-sm) ease;
-  will-change: transform, opacity;
-}
-
-.wx-slide-leave-active {
-  transition:
-    transform var(--wx-dur-sm) var(--wx-ease),
-    opacity var(--wx-dur-xs) ease;
-}
-
-.wx-slide-enter-from {
-  transform: translateX(40px);
-  opacity: 0;
-}
-
-.wx-slide-leave-to {
-  transform: translateX(-16px);
-  opacity: 0;
-}
-
-/* 用户偏好减少动态效果：关闭页面过渡，避免眩晕 */
-@media (prefers-reduced-motion: reduce) {
-  .wx-push-enter-active,
-  .wx-push-leave-active,
-  .wx-pop-enter-active,
-  .wx-pop-leave-active,
-  .wx-fade-enter-active,
-  .wx-fade-leave-active,
-  .wx-slide-enter-active,
-  .wx-slide-leave-active,
-  .wx-page-enter-active,
-  .wx-page-leave-active {
-    transition: none !important;
-  }
-}
-
-/* ===== 路由级切换（登录页 ↔ 主应用等顶级路由）：平滑淡入淡出 + 微上移，
-   登录成功跳首页不再"硬切"，像整屏柔和过渡 ===== */
-.wx-page-enter-active {
-  transition: opacity 0.3s ease, transform 0.3s ease;
-}
-
-.wx-page-leave-active {
-  transition: opacity 0.24s ease;
-  position: relative;
-}
-
-.wx-page-enter-from {
-  opacity: 0;
-  transform: translateY(10px);
-}
-
-.wx-page-leave-to {
-  opacity: 0;
-}
-
-/* ============================================================
-   个性化（fx / 半透明 / 磨砂玻璃 / 用户壁纸）—— 由 lib/personalize.ts 驱动
-   这些全部是「可开关」的增强层，关掉即回到默认观感。
-   ============================================================ */
+/* 个性化增强层：动效 / 半透明 / 毛玻璃 / 用户壁纸，均可开关 */
 
 /* 1) 关「动效」：html.wx-no-motion 下停掉所有非必要动画与过渡（与 prefers-reduced-motion 同等效力，但由用户手动控制） */
 .wx-no-motion *,
@@ -666,9 +515,7 @@ body,
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 
-/* ★ 低端设备（手机/平板/旧电脑，见 lib/perf.ts → html.wx-low-perf）：
-   backdrop-filter 逐像素模糊是 CPU/GPU 高开销，弱端必卡。这里统一关掉所有磨砂，
-   保留色底（alpha 透明化仍在），观感损失极小、流畅度大幅提升。 */
+/* 低端设备关闭高开销的 backdrop-filter，保留透明底色 */
 html.wx-low-perf .wx-glass .wx-chat-bar,
 html.wx-low-perf .wx-glass .wx-pane-header,
 html.wx-low-perf .wx-glass .wx-shell-bar,
@@ -679,9 +526,7 @@ html.wx-low-perf body.wx-has-user-bg::after {
   -webkit-backdrop-filter: none !important;
 }
 
-/* 页面切换过渡在手机上保留：wx-push/pop 是 transform/opacity 合成层动画，
-   弱 GPU 也带得动（此前试过在低端机一刀切归零过渡，用户反馈"动画没了"，
-   已回退 —— 掉帧的元凶是 backdrop-filter 和整页重排，不是这两个过渡） */
+/* 页面切换过渡统一使用 Vuetify 官方 transition 组件，低端机同样保留 */
 
 /* 2b) 各表面层按 alpha 透明化（top bar / 列表分组 / 卡片 / 详情面板）。
       用 rgba 叠色而非改 Vuetify 变量：不破坏暗色主题计算。 */
@@ -761,65 +606,9 @@ html[data-dm-mode='dark'] body.wx-has-user-bg::after {
   }
 }
 
-/* ===== 按压回馈：可点行 / rail / 底部导航按下即缩 + 变色，抬起弹回 ===== */
-.wx-press,
-.wx-rail-item,
-.v-bottom-navigation .v-btn,
-.wx-session-item,
-.v-list-item--link,
-.wx-pick-row {
-  transition:
-    background-color var(--wx-dur-sm) ease,
-    color var(--wx-dur-sm) ease,
-    transform var(--wx-dur-sm) var(--wx-ease-out);
-}
+/* 点击水波纹、按压与过渡统一由 Vuetify 官方组件提供 */
 
-.wx-session-item:active,
-.v-list-item--link:active,
-.wx-pick-row:active {
-  transform: scale(0.985);
-  background: rgb(var(--v-theme-on-surface), 0.085);
-}
-
-.wx-rail-item:hover {
-  background: rgb(var(--v-theme-on-surface), 0.05);
-}
-
-.wx-rail-item:active {
-  transform: scale(0.94);
-  background: rgb(var(--v-theme-on-surface), 0.09);
-}
-
-/* ===== 导航微动效已精简：只保留按压变色/缩放过渡（transition），删除弹跳 keyframe ===== */
-
-/* 底部导航：按压回缩 */
-.wx-bottom-nav .v-btn {
-  transition:
-    transform var(--wx-dur-sm) var(--wx-ease-out),
-    color var(--wx-dur-sm) ease;
-}
-
-.wx-bottom-nav .v-btn:active {
-  transform: scale(0.9);
-}
-
-/* ===== 用户偏好减少动态效果：关掉一切非必要动画 ===== */
-@media (prefers-reduced-motion: reduce) {
-  .wx-rail-item .v-icon,
-  .wx-bottom-nav .v-btn,
-  .wx-session-item,
-  .v-list-item--link,
-  .wx-pick-row {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-/* pane chunk 加载占位（异步面板 loadingComponent，delay 200ms 后才出现）：
-   三颗呼吸点横排居中（微信同款）。全部用零依赖写法——显式 flex-direction:row、
-   点用 display:block 固定尺寸、颜色用固定灰（不依赖 Vuetify 主题变量：
-   Chrome 100 上 rgb(var(--x), alpha) 组合解析失败会让点变形/透明），
-   动效只做透明度脉冲（无位移）。此前一版在部分手机上被看到「竖条+跳动圆」，
-   即 var 组色解析失败 + 位移动画叠加的观感 —— 这里一并修死。 */
+/* 异步面板加载占位：三颗呼吸点 */
 .wx-pane-loading {
   display: flex;
   flex-direction: row;

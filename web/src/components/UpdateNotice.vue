@@ -1,32 +1,27 @@
 <template>
-
   <v-dialog :model-value="showUpdatePrompt" max-width="400" persistent>
-    <v-card class="wx-update-card">
-      <v-card-title class="text-body-large d-flex align-center">
+    <v-card>
+      <v-card-title class="text-subtitle-1 font-weight-medium d-flex align-center">
         <v-icon class="mr-2" color="primary" icon="mdi-update" size="22" />
         {{ t('update.title') }}
       </v-card-title>
-
       <v-card-text>
-        <div class="wx-update-versions">
-          <div class="wx-update-row">
+        <v-sheet color="surface-variant" rounded="lg" class="pa-3">
+          <div class="d-flex align-center justify-space-between ga-3 text-body-2">
             <span class="text-medium-emphasis">{{ t('update.current') }}</span>
-            <span class="wx-update-ver">{{ formatBuild(updateState.running) }}</span>
+            <span>{{ formatBuild(updateState.running) }}</span>
           </div>
-          <div class="wx-update-row">
+          <div class="d-flex align-center justify-space-between ga-3 text-body-2">
             <span class="text-medium-emphasis">{{ t('update.latest') }}</span>
-            <span class="wx-update-ver is-new">{{ formatBuild(updateState.latest) }}</span>
+            <span class="text-primary font-weight-medium">{{ formatBuild(updateState.latest) }}</span>
           </div>
-        </div>
-
-        <div class="text-body-small text-medium-emphasis mt-3">{{ t('update.hint') }}</div>
-
+        </v-sheet>
+        <div class="text-body-2 text-medium-emphasis mt-3">{{ t('update.hint') }}</div>
         <template v-if="updateState.applying">
           <v-progress-linear class="mt-3" color="primary" height="6" :model-value="updateState.progress" rounded />
-          <div class="text-body-small text-primary mt-2">{{ t('update.applying') }}</div>
+          <div class="text-body-2 text-primary mt-2">{{ t('update.applying') }}</div>
         </template>
       </v-card-text>
-
       <v-card-actions>
         <v-btn :disabled="updateState.applying" variant="text" @click="onIgnore">{{ t('update.ignore') }}</v-btn>
         <v-btn :disabled="updateState.applying" variant="text" @click="onSnooze">{{ t('update.later') }}</v-btn>
@@ -53,36 +48,3 @@
     snoozeUpdate()
   }
 </script>
-
-<style scoped>
-.wx-update-card {
-  border-radius: 14px;
-}
-
-.wx-update-versions {
-  background: rgba(var(--v-theme-on-surface), 0.04);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
-.wx-update-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  line-height: 22px;
-}
-
-.wx-update-ver {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  opacity: 0.85;
-}
-
-.wx-update-ver.is-new {
-  color: rgb(var(--v-theme-primary));
-  opacity: 1;
-  font-weight: 600;
-}
-</style>

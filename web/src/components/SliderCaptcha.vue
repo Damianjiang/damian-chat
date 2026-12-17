@@ -1,13 +1,12 @@
 <template>
-
-  <div v-if="visible" class="sc-mask" @click.self="onClose">
-    <div :aria-label="t('slider.title')" class="sc-panel" role="dialog">
-      <div class="sc-head">
-        <span class="sc-title">{{ t('slider.title') }}</span>
-        <button :aria-label="t('common.close')" class="sc-x" type="button" @click="onClose">×</button>
-      </div>
-
-      <div class="sc-body" style="user-select: none; -webkit-user-select: none" @click.stop>
+  <v-dialog :model-value="visible" max-width="380" persistent @update:model-value="v => { if (!v) onClose() }">
+    <v-card>
+      <v-card-title class="text-subtitle-1 font-weight-medium d-flex align-center">
+        {{ t('slider.title') }}
+        <v-spacer />
+        <v-btn :aria-label="t('common.close')" icon="mdi-close" size="small" variant="text" @click="onClose" />
+      </v-card-title>
+      <v-card-text class="d-flex justify-center" style="user-select: none; -webkit-user-select: none">
         <drag-verify-img-chip
           v-if="image"
           ref="chipRef"
@@ -30,13 +29,11 @@
           @passfail="onPassFail"
           @refresh="onRefresh"
         />
-
-        <div v-else class="sc-loading">{{ t('slider.loading') }}</div>
-      </div>
-
-      <div v-if="err" class="sc-err">{{ err }}</div>
-    </div>
-  </div>
+        <div v-else class="text-body-2 text-medium-emphasis py-8">{{ t('slider.loading') }}</div>
+      </v-card-text>
+      <v-alert v-if="err" type="error" variant="tonal" density="compact" class="mx-4 mb-4">{{ err }}</v-alert>
+    </v-card>
+  </v-dialog>
 </template>
 
 <script setup lang="ts">
@@ -211,100 +208,3 @@
 
   defineExpose({ open })
 </script>
-
-<style scoped>
-.sc-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 99999;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  box-sizing: border-box;
-}
-
-.sc-panel {
-  width: 336px;
-  max-width: 100%;
-  background: #fff;
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
-  font-family: inherit;
-}
-
-.sc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-bottom: 1px solid #eee;
-}
-
-.sc-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: #333;
-}
-
-.sc-x {
-  border: none;
-  background: transparent;
-  font-size: 20px;
-  line-height: 1;
-  color: #999;
-  cursor: pointer;
-  padding: 0 4px;
-}
-.sc-x:hover { color: #666; }
-
-.sc-body {
-  padding: 12px 16px;
-}
-
-.sc-body :deep(.dv_handler .dv-icon),
-.sc-body :deep(.refresh .dv-icon) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  line-height: 1;
-  color: #555;
-}
-.sc-body :deep(.dv_handler .dv-icon svg),
-.sc-body :deep(.refresh .dv-icon svg) {
-  display: block;
-  width: 1em;
-  height: 1em;
-  fill: currentColor;
-}
-
-.sc-loading {
-  width: 300px;
-  height: 150px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #999;
-  font-size: 13px;
-  background: linear-gradient(135deg, #9fb0c0, #cdd7e0);
-  border-radius: 8px;
-}
-
-.sc-err {
-  margin: 0 16px 14px;
-  color: #fa5151;
-  font-size: 13px;
-  text-align: center;
-}
-
-.v-theme--dark .sc-panel {
-  background: #1f1f1f;
-  color: #eee;
-}
-.v-theme--dark .sc-title { color: #eee; }
-.v-theme--dark .sc-head { border-bottom-color: #333; }
-</style>

@@ -1,16 +1,19 @@
 <template>
-  <div class="wx-alpha-bar" @click="onBarClick">
-    <span
+  <div class="d-flex flex-column align-center ga-0 py-1" style="width: 20px; user-select: none" @click="onBarClick">
+    <v-btn
       v-for="l in letters"
       :key="l"
-      class="wx-alpha-item"
-      :class="{ 'is-active': active === l }"
+      size="x-small"
+      variant="text"
+      density="compact"
+      :color="active === l ? 'primary' : undefined"
+      class="px-0"
+      style="min-width: 18px; height: 16px; font-size: 10px"
       @click.stop="scrollTo(l)"
     >
       {{ l }}
-    </span>
-
-    <span class="wx-alpha-item wx-alpha-top" @click.stop="scrollTop">^</span>
+    </v-btn>
+    <v-btn size="x-small" variant="text" density="compact" color="primary" class="px-0" style="min-width: 18px; height: 16px" @click.stop="scrollTop">^</v-btn>
   </div>
 </template>
 
@@ -42,38 +45,3 @@
     active.value = ''
   }
 </script>
-
-<style scoped>
-
-.wx-alpha-bar {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 2px 1px;
-  width: 16px;
-  line-height: 1.1;
-  font-size: 10px;
-  line-height: 1.1;
-  color: rgb(var(--v-theme-on-surface), 0.45);
-  user-select: none;
-  overflow: hidden;
-}
-
-.wx-alpha-item {
-  cursor: pointer;
-  padding: 0 2px;
-  border-radius: 2px;
-}
-
-.wx-alpha-item.is-active,
-.wx-alpha-item:hover {
-  color: rgb(var(--v-theme-primary));
-  background: rgb(var(--v-theme-on-surface), 0.08);
-}
-
-.wx-alpha-top {
-  margin-top: 2px;
-  color: rgb(var(--v-theme-primary));
-}
-</style>

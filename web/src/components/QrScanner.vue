@@ -1,51 +1,41 @@
 <template>
   <v-dialog max-width="420" :model-value="modelValue" persistent @update:model-value="emit('update:modelValue', $event)">
     <v-card>
-      <v-card-title class="d-flex align-center">
+      <v-card-title class="text-subtitle-1 font-weight-medium d-flex align-center">
         {{ t('scan.title') }}
         <v-spacer />
         <v-btn icon="mdi-close" size="small" variant="text" @click="close" />
       </v-card-title>
-
       <v-card-text>
-        <div class="wx-scanner rounded-lg overflow-hidden">
-          <video ref="videoEl" autoplay muted playsinline />
-          <div class="wx-scanner-frame" />
-        </div>
-
-        <div class="text-body-small text-medium-emphasis mt-2 text-center">{{ hint }}</div>
-
-        <v-sheet v-if="scannedUser" border class="mt-3 pa-3 rounded">
-          <div class="d-flex align-center">
-            <user-avatar class="mr-3" :nickname="scannedUser.nickname" :size="44" :src="scannedUser.avatar" />
-
+        <v-sheet color="black" rounded="lg" height="280" class="position-relative overflow-hidden">
+          <video ref="videoEl" autoplay muted playsinline class="w-100 h-100" style="object-fit: cover" />
+        </v-sheet>
+        <div class="text-body-2 text-medium-emphasis mt-2 text-center">{{ hint }}</div>
+        <v-sheet v-if="scannedUser" border class="mt-3 pa-3 rounded-lg">
+          <div class="d-flex align-center ga-3">
+            <user-avatar :nickname="scannedUser.nickname" :size="44" :src="scannedUser.avatar" />
             <div class="flex-grow-1">
               <div class="font-weight-medium">{{ scannedUser.nickname }}</div>
-              <div class="text-body-small text-medium-emphasis">{{ t('scan.account', { s: scannedUser.wxId || scannedUser.phone }) }}</div>
+              <div class="text-body-2 text-medium-emphasis">{{ t('scan.account', { s: scannedUser.wxId || scannedUser.phone }) }}</div>
             </div>
-
             <v-btn
               v-if="!isFriend && scannedUser.id !== auth.user?.id"
               color="primary"
+              variant="flat"
               :loading="adding"
               size="small"
               @click="addScannedFriend"
-            >
-              {{ t('scan.add') }}
-            </v-btn>
-
-            <span v-else-if="scannedUser.id === auth.user?.id" class="text-body-small text-medium-emphasis">{{ t('scan.you') }}</span>
-            <span v-else class="text-body-small text-medium-emphasis">{{ t('scan.friend') }}</span>
+            >{{ t('scan.add') }}</v-btn>
+            <span v-else-if="scannedUser.id === auth.user?.id" class="text-body-2 text-medium-emphasis">{{ t('scan.you') }}</span>
+            <span v-else class="text-body-2 text-medium-emphasis">{{ t('scan.friend') }}</span>
           </div>
         </v-sheet>
       </v-card-text>
-
       <v-card-actions>
         <v-spacer />
         <v-btn variant="text" @click="close">{{ t('scan.close') }}</v-btn>
       </v-card-actions>
     </v-card>
-
     <v-snackbar v-model="snack" :timeout="2200">{{ snackMsg }}</v-snackbar>
   </v-dialog>
 </template>
@@ -225,26 +215,3 @@
 
   onBeforeUnmount(stop)
 </script>
-
-<style scoped>
-.wx-scanner {
-  position: relative;
-  background: #000;
-  aspect-ratio: 4 / 3;
-}
-
-.wx-scanner video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.wx-scanner-frame {
-  position: absolute;
-  inset: 12%;
-  border: 2px solid var(--dm-primary, #07C160);
-  border-radius: 8px;
-  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35);
-  pointer-events: none;
-}
-</style>

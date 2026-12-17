@@ -1,6 +1,7 @@
 <template>
-  <v-sheet class="wx-panes wx-me-bg" flat>
+  <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
 
+    <div class="flex-grow-1 overflow-y-auto">
     <div class="pa-3">
       <v-sheet
         class="d-flex align-center ga-4 pa-4 rounded-lg"
@@ -19,7 +20,7 @@
       </v-sheet>
     </div>
 
-    <v-list bg-color="surface" class="mx-2 mb-2 wx-me-group">
+    <v-list bg-color="surface" class="mx-2 mb-2">
       <v-list-item @click="router.push({ name: 'search' })">
         <template #prepend><v-icon color="primary" icon="mdi-magnify" /></template>
         <v-list-item-title>{{ t('common.search') }}</v-list-item-title>
@@ -27,7 +28,7 @@
       </v-list-item>
     </v-list>
 
-    <v-list bg-color="surface" class="mx-2 mb-2 wx-me-group">
+    <v-list bg-color="surface" class="mx-2 mb-2">
       <v-list-item @click="router.push({ name: 'favorites' })">
         <template #prepend><v-icon color="primary" icon="mdi-star-outline" /></template>
         <v-list-item-title>{{ t('me.favorites') }}</v-list-item-title>
@@ -40,14 +41,9 @@
         <template #append><v-icon icon="mdi-chevron-right" /></template>
       </v-list-item>
 
-      <v-list-item @click="router.push({ name: 'emojis' })">
-        <template #prepend><v-icon color="primary" icon="mdi-emoticon-outline" /></template>
-        <v-list-item-title>{{ t('me.emojis') }}</v-list-item-title>
-        <template #append><v-icon icon="mdi-chevron-right" /></template>
-      </v-list-item>
     </v-list>
 
-    <v-list bg-color="surface" class="mx-2 mb-2 wx-me-group">
+    <v-list bg-color="surface" class="mx-2 mb-2">
       <v-list-item>
         <template #prepend>
           <v-icon color="primary" :icon="theme.isDark ? 'mdi-weather-night' : 'mdi-white-balance-sunny'" />
@@ -72,13 +68,12 @@
       </v-list-item>
     </v-list>
 
-    <div class="flex-grow-1" />
-
-    <v-list v-if="isPageMode" bg-color="surface" class="mx-2 mb-2 wx-me-group">
+    <v-list v-if="isPageMode" bg-color="surface" class="mx-2 mb-4">
       <v-list-item @click="logoutDialog = true">
-        <div class="text-body-large text-center" style="width: 100%; color: #fa5151">{{ t('settings.logout') }}</div>
+        <div class="text-body-large text-center text-error w-100">{{ t('settings.logout') }}</div>
       </v-list-item>
     </v-list>
+    </div>
 
     <v-dialog v-model="qrDialog" max-width="340">
       <v-card class="text-center pa-4">
@@ -88,10 +83,10 @@
           <user-avatar class="mb-2" :nickname="auth.user?.nickname" :size="56" :src="auth.user?.avatar" />
           <div class="font-weight-medium mb-3">{{ auth.user?.nickname }}</div>
 
-          <div class="d-flex align-center justify-center rounded-lg" style="background: #fff; width: 224px; height: 224px">
-            <img v-if="myQr" :alt="t('me.qr.alt')" :src="myQr" style="width: 200px; height: 200px">
+          <v-sheet class="d-flex align-center justify-center rounded-lg" color="white" height="224" width="224">
+            <v-img v-if="myQr" :alt="t('me.qr.alt')" :src="myQr" height="200" width="200" />
             <v-progress-circular v-else color="primary" indeterminate />
-          </div>
+          </v-sheet>
 
           <div class="text-body-small text-medium-emphasis mt-3">{{ t('me.qr.hint') }}</div>
         </div>
@@ -110,7 +105,7 @@
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="logoutDialog = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="red" @click="logout">{{ t('me.logout.btn') }}</v-btn>
+          <v-btn color="error" variant="flat" @click="logout">{{ t('me.logout.btn') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -155,18 +150,3 @@
     router.replace({ name: 'login' })
   }
 </script>
-
-<style scoped>
-.wx-me-bg {
-  background: #ededed;
-}
-
-.wx-me-group {
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.v-theme--dark .wx-me-bg {
-  background: #121212;
-}
-</style>

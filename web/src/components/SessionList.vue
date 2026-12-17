@@ -62,7 +62,8 @@
               class="my-1"
               color="wechat-unread"
               :content="Math.min(s.unread, 99)"
-              :model-value="true"
+              inline
+              text-color="white"
             />
           </div>
         </template>

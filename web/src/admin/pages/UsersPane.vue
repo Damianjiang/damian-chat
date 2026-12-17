@@ -16,8 +16,6 @@ import {
 } from '../api'
 import { copyText, formatTime } from '../format'
 import { showToast, toastError } from '../toast'
-import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
 
 const loading = ref(false)
 const users = ref<AdminUser[]>([])
@@ -206,38 +204,30 @@ onMounted(() => { void load() })
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('users.title')">
-      <template #actions>
-        <v-btn
-          variant="text"
-          :loading="loading"
-          @click="load"
-        >
-          {{ t('common.refresh') }}
-        </v-btn>
-        <v-btn color="primary" @click="openCreate">
-          {{ t('users.create') }}
-        </v-btn>
-      </template>
-    </PageHeader>
-
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h3 class="card-head__title">
-          {{ t('users.listTitle') }}
-          <span class="count-badge">{{ total }}</span>
-        </h3>
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('users.title') }}</h1>
+      <div class="d-flex flex-wrap ga-2">
+        <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
+        <v-btn color="primary" variant="flat" @click="openCreate">{{ t('users.create') }}</v-btn>
       </div>
-      <div class="card-body">
-        <div class="users-toolbar">
+    </div>
+
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
+        {{ t('users.listTitle') }}
+        <v-chip size="x-small" variant="tonal" color="primary">{{ total }}</v-chip>
+      </v-card-title>
+      <v-card-text>
+        <div class="d-flex flex-wrap ga-3 mb-4">
           <v-text-field
             v-model="keyword"
             :placeholder="t('users.searchPlaceholder')"
             prepend-inner-icon="mdi-magnify"
             clearable
             density="compact"
-            class="users-toolbar__search"
+            class="flex-grow-1"
+            style="min-width: 220px"
           />
           <v-select
             v-model="statusFilter"
@@ -245,395 +235,191 @@ onMounted(() => { void load() })
             item-title="title"
             item-value="value"
             density="compact"
-            class="users-toolbar__filter"
+            style="max-width: 200px"
           />
         </div>
 
-        <div class="table-wrap">
-          <table class="admin-table admin-table--wide">
-            <thead>
-              <tr>
-                <th>{{ t('users.col.account') }}</th>
-                <th>{{ t('users.col.nickname') }}</th>
-                <th>{{ t('users.col.wxId') }}</th>
-                <th>{{ t('users.col.status') }}</th>
-                <th>{{ t('users.col.createdAt') }}</th>
-                <th>{{ t('users.col.lastSeen') }}</th>
-                <th>{{ t('users.col.contacts') }}</th>
-                <th>{{ t('common.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="users.length === 0" class="table-empty">
-                <td colspan="8">
-                  <EmptyState
-                    icon="mdi-account-off-outline"
-                    :title="t('users.empty')"
-                    :hint="t('users.emptyHint')"
-                  />
-                </td>
-              </tr>
-              <tr v-else-if="filteredUsers.length === 0" class="table-empty">
-                <td colspan="8">
-                  <EmptyState
-                    icon="mdi-account-search-outline"
-                    :title="t('users.filter.empty')"
-                    :hint="t('users.filter.emptyHint')"
-                  />
-                </td>
-              </tr>
-              <tr v-for="u in filteredUsers" :key="u.id">
-                <td class="cell-nowrap mono" :data-label="t('users.col.account')">{{ u.account }}</td>
-                <td class="cell-nowrap" :data-label="t('users.col.nickname')">{{ u.nickname || t('common.dash') }}</td>
-                <td class="cell-nowrap mono" :data-label="t('users.col.wxId')">{{ u.wxId || t('common.dash') }}</td>
-                <td class="cell-nowrap" :data-label="t('users.col.status')">
-                  <v-chip v-if="u.banned" color="error" variant="tonal" size="small">
-                    {{ t('users.status.banned') }}
-                  </v-chip>
-                  <v-chip v-if="u.isBot" color="secondary" variant="tonal" size="small" class="ml-1">
-                    {{ t('users.status.bot') }}
-                  </v-chip>
-                  <span v-if="!u.banned && !u.isBot" class="text-muted">{{ t('users.status.normal') }}</span>
-                </td>
-                <td class="cell-nowrap mono" :data-label="t('users.col.createdAt')">{{ formatTime(u.createdAt) }}</td>
-                <td class="cell-nowrap mono" :data-label="t('users.col.lastSeen')">{{ u.lastSeen ? formatTime(u.lastSeen) : t('common.dash') }}</td>
-                <td :data-label="t('users.col.contacts')">{{ u.contacts }}</td>
-                <td class="cell-actions" :data-label="t('common.actions')">
-                  <v-btn size="small" variant="text" @click="openDetail(u)">
-                    {{ t('users.action.detail') }}
-                  </v-btn>
-                  <v-btn size="small" variant="text" @click="openReset(u)">
-                    {{ t('users.action.reset') }}
-                  </v-btn>
-                  <v-btn
-                    size="small"
-                    variant="text"
-                    :color="u.banned ? 'success' : 'warning'"
-                    @click="askBan(u)"
-                  >
-                    {{ u.banned ? t('users.action.unban') : t('users.action.ban') }}
-                  </v-btn>
-                  <v-btn size="small" variant="text" color="error" @click="askDelete(u)">
-                    {{ t('users.action.delete') }}
-                  </v-btn>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <v-empty-state
+          v-if="users.length === 0"
+          class="py-8"
+          icon="mdi-account-off-outline"
+          :title="t('users.empty')"
+          :text="t('users.emptyHint')"
+        />
+        <v-empty-state
+          v-else-if="filteredUsers.length === 0"
+          class="py-8"
+          icon="mdi-account-search-outline"
+          :title="t('users.filter.empty')"
+          :text="t('users.filter.emptyHint')"
+        />
+        <v-table v-else hover density="comfortable" class="text-body-2">
+          <thead>
+            <tr>
+              <th>{{ t('users.col.account') }}</th>
+              <th>{{ t('users.col.nickname') }}</th>
+              <th>{{ t('users.col.wxId') }}</th>
+              <th>{{ t('users.col.status') }}</th>
+              <th>{{ t('users.col.createdAt') }}</th>
+              <th>{{ t('users.col.lastSeen') }}</th>
+              <th>{{ t('users.col.contacts') }}</th>
+              <th>{{ t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="u in filteredUsers" :key="u.id">
+              <td class="text-no-wrap">{{ u.account }}</td>
+              <td class="text-no-wrap">{{ u.nickname || t('common.dash') }}</td>
+              <td class="text-no-wrap">{{ u.wxId || t('common.dash') }}</td>
+              <td class="text-no-wrap">
+                <v-chip v-if="u.banned" color="error" variant="tonal" size="small">{{ t('users.status.banned') }}</v-chip>
+                <v-chip v-if="u.isBot" color="secondary" variant="tonal" size="small" class="ml-1">{{ t('users.status.bot') }}</v-chip>
+                <span v-if="!u.banned && !u.isBot" class="text-medium-emphasis">{{ t('users.status.normal') }}</span>
+              </td>
+              <td class="text-no-wrap">{{ formatTime(u.createdAt) }}</td>
+              <td class="text-no-wrap">{{ u.lastSeen ? formatTime(u.lastSeen) : t('common.dash') }}</td>
+              <td>{{ u.contacts }}</td>
+              <td class="text-no-wrap">
+                <v-btn size="small" variant="text" @click="openDetail(u)">{{ t('users.action.detail') }}</v-btn>
+                <v-btn size="small" variant="text" @click="openReset(u)">{{ t('users.action.reset') }}</v-btn>
+                <v-btn size="small" variant="text" :color="u.banned ? 'success' : 'warning'" @click="askBan(u)">
+                  {{ u.banned ? t('users.action.unban') : t('users.action.ban') }}
+                </v-btn>
+                <v-btn size="small" variant="text" color="error" @click="askDelete(u)">{{ t('users.action.delete') }}</v-btn>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
     </v-card>
 
-    <v-dialog v-model="detailOpen" max-width="680px" class="admin-dialog" scrollable>
+    <v-dialog v-model="detailOpen" max-width="680" scrollable>
       <v-card>
-        <v-card-title>
-          {{ t('users.detail.title') }}
-        </v-card-title>
+        <v-card-title class="text-h6">{{ t('users.detail.title') }}</v-card-title>
         <v-card-text>
-          <div v-if="detailLoading && !detail" class="boot-block">
+          <div v-if="detailLoading && !detail" class="d-flex flex-column align-center justify-center ga-3 py-12">
             <v-progress-circular indeterminate color="primary" size="32" width="3" />
-            <span>{{ t('common.loading') }}</span>
+            <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
           </div>
           <template v-else-if="detail">
-            <div class="detail-grid">
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.account') }}</span>
-                <span class="mono">{{ detail.account }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.nickname') }}</span>
-                <span>{{ detail.nickname || t('common.dash') }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.wxId') }}</span>
-                <span class="mono">{{ detail.wxId || t('common.dash') }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.email') }}</span>
-                <span class="mono">{{ detail.email || t('common.dash') }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.status') }}</span>
-                <span class="d-flex flex-wrap ga-1">
-                  <v-chip v-if="detail.banned" color="error" variant="tonal" size="small">{{ t('users.status.banned') }}</v-chip>
-                  <v-chip v-if="detail.isBot" color="secondary" variant="tonal" size="small">{{ t('users.status.bot') }}</v-chip>
-                  <v-chip v-if="!detail.banned && !detail.isBot" color="success" variant="tonal" size="small">{{ t('users.status.normal') }}</v-chip>
-                </span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.signature') }}</span>
-                <span>{{ detail.signature || t('common.dash') }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.region') }}</span>
-                <span>{{ detail.region || t('common.dash') }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.gender') }}</span>
-                <span>{{ detail.gender || t('common.dash') }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.contacts') }}</span>
-                <span>{{ detail.contacts }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.messages') }}</span>
-                <span>{{ detail.messages }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.createdAt') }}</span>
-                <span class="mono">{{ formatTime(detail.createdAt) }}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-row__label">{{ t('users.detail.passwordChangedAt') }}</span>
-                <span class="mono">{{ detail.passwordChangedAt ? formatTime(detail.passwordChangedAt) : t('common.dash') }}</span>
-              </div>
-            </div>
+            <v-list class="mb-4 bg-surface-variant" density="compact" rounded="lg">
+              <v-list-item :title="detail.account" :subtitle="t('users.detail.account')" />
+              <v-list-item :title="detail.nickname || t('common.dash')" :subtitle="t('users.detail.nickname')" />
+              <v-list-item :title="detail.wxId || t('common.dash')" :subtitle="t('users.detail.wxId')" />
+              <v-list-item :title="detail.email || t('common.dash')" :subtitle="t('users.detail.email')" />
+              <v-list-item :subtitle="t('users.detail.status')">
+                <template #title>
+                  <div class="d-flex flex-wrap ga-1">
+                    <v-chip v-if="detail.banned" color="error" variant="tonal" size="small">{{ t('users.status.banned') }}</v-chip>
+                    <v-chip v-if="detail.isBot" color="secondary" variant="tonal" size="small">{{ t('users.status.bot') }}</v-chip>
+                    <v-chip v-if="!detail.banned && !detail.isBot" color="success" variant="tonal" size="small">{{ t('users.status.normal') }}</v-chip>
+                  </div>
+                </template>
+              </v-list-item>
+              <v-list-item :title="detail.signature || t('common.dash')" :subtitle="t('users.detail.signature')" />
+              <v-list-item :title="detail.region || t('common.dash')" :subtitle="t('users.detail.region')" />
+              <v-list-item :title="detail.gender || t('common.dash')" :subtitle="t('users.detail.gender')" />
+              <v-list-item :title="String(detail.contacts)" :subtitle="t('users.detail.contacts')" />
+              <v-list-item :title="String(detail.messages)" :subtitle="t('users.detail.messages')" />
+              <v-list-item :title="formatTime(detail.createdAt)" :subtitle="t('users.detail.createdAt')" />
+              <v-list-item :title="detail.passwordChangedAt ? formatTime(detail.passwordChangedAt) : t('common.dash')" :subtitle="t('users.detail.passwordChangedAt')" />
+            </v-list>
 
-            <h4 class="detail-section">
-              {{ t('users.detail.sessions') }}
-              <span class="count-badge">{{ detail.sessions.length }}</span>
-            </h4>
-            <div v-if="detail.sessions.length === 0" class="text-muted detail-empty">
+            <div class="d-flex align-center ga-2 mb-2">
+              <span class="text-subtitle-1 font-weight-medium">{{ t('users.detail.sessions') }}</span>
+              <v-chip size="x-small" variant="tonal" color="primary">{{ detail.sessions.length }}</v-chip>
+            </div>
+            <div v-if="detail.sessions.length === 0" class="text-body-2 text-medium-emphasis py-4">
               {{ t('users.detail.sessions.empty') }}
             </div>
-            <div v-else class="table-wrap">
-              <table class="admin-table">
-                <thead>
-                  <tr>
-                    <th>{{ t('users.detail.session.device') }}</th>
-                    <th>{{ t('users.detail.session.ip') }}</th>
-                    <th>{{ t('users.detail.session.lastSeen') }}</th>
-                    <th>{{ t('users.detail.session.createdAt') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="s in detail.sessions" :key="s.id">
-                    <td class="cell-wrap break-all" :data-label="t('users.detail.session.device')">{{ s.device || t('common.dash') }}</td>
-                    <td class="cell-nowrap mono" :data-label="t('users.detail.session.ip')">{{ s.lastIp || t('common.dash') }}</td>
-                    <td class="cell-nowrap mono" :data-label="t('users.detail.session.lastSeen')">{{ formatTime(s.lastSeen) }}</td>
-                    <td class="cell-nowrap mono" :data-label="t('users.detail.session.createdAt')">{{ formatTime(s.createdAt) }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <v-table v-else hover density="comfortable" class="text-body-2">
+              <thead>
+                <tr>
+                  <th>{{ t('users.detail.session.device') }}</th>
+                  <th>{{ t('users.detail.session.ip') }}</th>
+                  <th>{{ t('users.detail.session.lastSeen') }}</th>
+                  <th>{{ t('users.detail.session.createdAt') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in detail.sessions" :key="s.id">
+                  <td style="word-break: break-all">{{ s.device || t('common.dash') }}</td>
+                  <td class="text-no-wrap">{{ s.lastIp || t('common.dash') }}</td>
+                  <td class="text-no-wrap">{{ formatTime(s.lastSeen) }}</td>
+                  <td class="text-no-wrap">{{ formatTime(s.createdAt) }}</td>
+                </tr>
+              </tbody>
+            </v-table>
           </template>
         </v-card-text>
         <v-card-actions>
+          <v-spacer />
           <v-btn variant="text" @click="detailOpen = false">{{ t('users.detail.close') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="createOpen" max-width="520px" class="admin-dialog">
+    <v-dialog v-model="createOpen" max-width="520">
       <v-card>
-        <v-card-title>{{ t('users.create.title') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('users.create.title') }}</v-card-title>
         <v-card-text>
-          <v-text-field
-            v-model="createForm.phone"
-            :label="t('users.create.accountLabel')"
-            :hint="t('users.create.accountHint')"
-            persistent-hint
-            autocomplete="off"
-          />
-          <v-text-field
-            v-model="createForm.nickname"
-            :label="t('users.create.nicknameLabel')"
-            :hint="t('users.create.nicknameHint')"
-            persistent-hint
-            autocomplete="off"
-          />
-          <v-text-field
-            v-model="createForm.password"
-            :label="t('users.create.passwordLabel')"
-            :hint="t('users.create.passwordHint')"
-            persistent-hint
-            type="password"
-            autocomplete="new-password"
-          />
+          <v-text-field v-model="createForm.phone" :label="t('users.create.accountLabel')" :hint="t('users.create.accountHint')" persistent-hint autocomplete="off" class="mb-2" />
+          <v-text-field v-model="createForm.nickname" :label="t('users.create.nicknameLabel')" :hint="t('users.create.nicknameHint')" persistent-hint autocomplete="off" class="mb-2" />
+          <v-text-field v-model="createForm.password" :label="t('users.create.passwordLabel')" :hint="t('users.create.passwordHint')" persistent-hint type="password" autocomplete="new-password" />
         </v-card-text>
         <v-card-actions>
           <v-btn variant="text" @click="createOpen = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="createSaving" @click="submitCreate">
-            {{ t('users.create.submit') }}
-          </v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" :loading="createSaving" @click="submitCreate">{{ t('users.create.submit') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="createdOpen" max-width="480px" class="admin-dialog">
+    <v-dialog v-model="createdOpen" max-width="480">
       <v-card>
-        <v-card-title>{{ t('users.created.title') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('users.created.title') }}</v-card-title>
         <v-card-text>
-          <v-alert type="warning" variant="tonal" border="start" class="mb-3">
-            {{ t('users.created.alert') }}
-          </v-alert>
-          <div class="created-rows">
-            <div class="created-row">
-              <span class="created-row__label">{{ t('users.created.account') }}</span>
-              <span class="mono">{{ created?.phone }}</span>
-            </div>
-            <div class="created-row">
-              <span class="created-row__label">{{ t('users.created.nickname') }}</span>
-              <span>{{ created?.nickname || t('common.dash') }}</span>
-            </div>
-            <div class="created-row">
-              <span class="created-row__label">{{ t('users.created.wxId') }}</span>
-              <span class="mono">{{ created?.wxId }}</span>
-            </div>
-            <div class="created-row created-row--password">
-              <span class="created-row__label">{{ t('users.created.password') }}</span>
-              <span class="mono created-row__password">{{ created?.password }}</span>
-            </div>
-          </div>
+          <v-alert type="warning" variant="tonal" density="compact" class="mb-4">{{ t('users.created.alert') }}</v-alert>
+          <v-list class="bg-surface-variant" density="compact" rounded="lg">
+            <v-list-item :title="created?.phone ?? ''" :subtitle="t('users.created.account')" />
+            <v-list-item :title="created?.nickname || t('common.dash')" :subtitle="t('users.created.nickname')" />
+            <v-list-item :title="created?.wxId ?? ''" :subtitle="t('users.created.wxId')" />
+            <v-list-item :title="created?.password ?? ''" :subtitle="t('users.created.password')" />
+          </v-list>
         </v-card-text>
         <v-card-actions>
-          <v-btn variant="text" @click="copyCreated">
-            {{ t('users.created.copy') }}
-          </v-btn>
-          <v-btn color="primary" @click="created = null; createdOpen = false">
-            {{ t('common.close') }}
-          </v-btn>
+          <v-btn variant="text" @click="copyCreated">{{ t('users.created.copy') }}</v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" @click="created = null; createdOpen = false">{{ t('common.close') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="resetOpen" max-width="440px" class="admin-dialog">
+    <v-dialog v-model="resetOpen" max-width="440">
       <v-card>
-        <v-card-title>{{ t('users.reset.title') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('users.reset.title') }}</v-card-title>
         <v-card-text>
-          <v-alert type="info" variant="tonal" border="start" class="mb-3">
-            {{ t('users.reset.alert') }}
-          </v-alert>
-          <v-text-field
-            v-model="resetForm.password"
-            :label="t('users.reset.passwordLabel')"
-            type="password"
-            autocomplete="new-password"
-          />
+          <v-alert type="info" variant="tonal" density="compact" class="mb-4">{{ t('users.reset.alert') }}</v-alert>
+          <v-text-field v-model="resetForm.password" :label="t('users.reset.passwordLabel')" type="password" autocomplete="new-password" />
         </v-card-text>
         <v-card-actions>
           <v-btn variant="text" @click="resetOpen = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="resetSaving" @click="submitReset">
-            {{ t('users.reset.submit') }}
-          </v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" :loading="resetSaving" @click="submitReset">{{ t('users.reset.submit') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="confirmOpen" max-width="480px" class="admin-dialog">
+    <v-dialog v-model="confirmOpen" max-width="480">
       <v-card>
-        <v-card-title>{{ t('users.confirm.title') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('users.confirm.title') }}</v-card-title>
         <v-card-text>{{ confirmMessage }}</v-card-text>
         <v-card-actions>
-          <v-btn variant="text" :disabled="confirmBusy" @click="confirmOpen = false">
-            {{ t('common.cancel') }}
-          </v-btn>
-          <v-btn :color="confirmColor" :loading="confirmBusy" @click="submitConfirm">
-            {{ confirmActionLabel }}
-          </v-btn>
+          <v-btn variant="text" :disabled="confirmBusy" @click="confirmOpen = false">{{ t('common.cancel') }}</v-btn>
+          <v-spacer />
+          <v-btn :color="confirmColor" variant="flat" :loading="confirmBusy" @click="submitConfirm">{{ confirmActionLabel }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
   </div>
 </template>
-
-<style scoped>
-.users-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.users-toolbar__search {
-  flex: 1 1 260px;
-  min-width: 200px;
-}
-
-.users-toolbar__filter {
-  flex: 0 1 160px;
-  min-width: 130px;
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px 18px;
-}
-
-.detail-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  word-break: break-word;
-}
-
-.detail-row__label {
-  font-size: 0.72rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.detail-section {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 20px 0 10px;
-  font-size: 0.92rem;
-  font-weight: 700;
-}
-
-.detail-empty {
-  font-size: 0.82rem;
-  padding: 10px 0;
-}
-
-.created-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.created-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.created-row__label {
-  font-size: 0.8rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.created-row--password {
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: rgb(var(--v-theme-surface-variant));
-  border: 1px solid rgba(var(--v-theme-border), 0.7);
-}
-
-.created-row__password {
-  font-weight: 600;
-  letter-spacing: 0.5px;
-}
-
-@media (max-width: 600px) {
-  .users-toolbar {
-    gap: 8px;
-  }
-
-  .users-toolbar__search,
-  .users-toolbar__filter {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-
-  .detail-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-}
-</style>

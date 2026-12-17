@@ -7,6 +7,7 @@ export interface ChatHubEvents {
   onNewMessage: (message: Message) => void
   onMarkRead: (conversationId: string, userId: string) => void
   onPresence: (userId: string, online: boolean) => void
+  onPresenceSnapshot?: (snapshot: Record<string, boolean>) => void
   onCatchup: () => void
 
   onNoticeConfirmed: (
@@ -52,6 +53,11 @@ function build (events: ChatHubEvents): HubConnection {
   conn.on('NewMessage', m => events.onNewMessage(m as Message))
   conn.on('MarkRead', (conversationId, userId) => events.onMarkRead(conversationId, userId))
   conn.on('Presence', (userId, online) => events.onPresence(userId, online))
+  conn.on('PresenceSnapshot', (snapshot) => {
+    if (snapshot && typeof snapshot === 'object') {
+      events.onPresenceSnapshot?.(snapshot as Record<string, boolean>)
+    }
+  })
   conn.on('NoticeConfirmed', (groupId, payload) => events.onNoticeConfirmed(groupId, payload))
   conn.on('MessageDeleted', (conversationId, messageId) => events.onMessageDeleted(conversationId, messageId))
   conn.on('SystemNoticeUpdated', m => events.onSystemNoticeUpdated?.(m as Message))

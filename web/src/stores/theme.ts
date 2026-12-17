@@ -22,31 +22,18 @@ export const useThemeStore = defineStore('theme', {
   },
   actions: {
 
-    applyCssVars () {
-      const p = this.preset
-      const root = document.documentElement
-      root.style.setProperty('--dm-primary', p.primary)
-      root.style.setProperty('--dm-secondary', p.secondary)
-      root.style.setProperty('--dm-accent', p.accent)
-      root.style.setProperty('--dm-tint', p.surfaceTint)
-      root.dataset.dmTheme = p.id
-      root.dataset.dmMode = this.isDark ? 'dark' : 'light'
-    },
-
     setTheme (id: string) {
       if (!this.presets.some(p => p.id === id)) {
         return
       }
       this.themeId = id
       setThemeId(id)
-      this.applyCssVars()
       void this.rebuild()
     },
 
     setMode (mode: ThemeMode) {
       this.mode = mode
       setThemeMode(mode)
-      this.applyCssVars()
       void this.rebuild()
     },
 
@@ -54,7 +41,6 @@ export const useThemeStore = defineStore('theme', {
       if (this.mode !== 'system') {
         return
       }
-      this.applyCssVars()
       void this.rebuild()
     },
 
@@ -68,8 +54,6 @@ export const useThemeStore = defineStore('theme', {
         vuetify.theme.global.name.value = this.isDark ? 'dark' : 'light'
       } catch (error) {
         console.error('[theme] 重建 Vuetify 主题失败：', error)
-        // 兜底：重建失败时至少把主色写到 CSS 变量，避免完全不动
-        this.applyCssVars()
       }
     },
   },

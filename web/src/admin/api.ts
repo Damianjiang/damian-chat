@@ -6,6 +6,9 @@ export interface Health {
 export interface OnlineUser {
   userId: string
   nickname: string
+  account?: string
+  avatar?: string
+  connectedAt?: string
   lastActive: string
 }
 
@@ -153,6 +156,7 @@ export interface SecurityConfig {
   fwBanMinutes: number
   floodMessagesPerMinute: number
   registerMode: string
+  blockTempEmail: boolean
   wxIdChangeCooldownDays: number
   smtpHost: string
   smtpPort: number
@@ -226,6 +230,11 @@ export interface SystemNoticeItem {
 export interface SystemNoticeList {
   count: number
   items: SystemNoticeItem[]
+}
+
+export interface WelcomeNoticeConfig {
+  enabled: boolean
+  content: string
 }
 
 export interface HoneypotEvent {
@@ -402,6 +411,9 @@ export const getSecurity = () => request<SecurityConfig>('GET', '/api/admin/secu
 export const putSecurity = (payload: Partial<SecurityConfig> & { smtpPass?: string }) =>
   request<SecurityConfig>('PUT', '/api/admin/security', { body: payload })
 
+export const sendTestEmail = (to: string) =>
+  request<{ ok: boolean; to: string }>('POST', '/api/admin/security/test-email', { body: { to } })
+
 export const getLimits = () => request<Limits>('GET', '/api/admin/limits')
 
 export const putLimits = (payload: Partial<Limits>) =>
@@ -457,6 +469,14 @@ export const getFeedback = (limit: number) =>
 
 export const deleteFeedback = (id: string) =>
   request<{ ok: boolean; error?: string }>('DELETE', `/api/admin/feedback/${encodeURIComponent(id)}`)
+
+export const getWelcomeNotice = () =>
+  request<WelcomeNoticeConfig>('GET', '/api/admin/welcome-notice')
+
+export const saveWelcomeNotice = (enabled: boolean, content: string) =>
+  request<{ ok: boolean; enabled: boolean; content: string; error?: string }>('PUT', '/api/admin/welcome-notice', {
+    body: { enabled, content },
+  })
 
 export const getNotices = (limit = 200) =>
   request<SystemNoticeList>('GET', '/api/admin/notices', { query: { limit } })

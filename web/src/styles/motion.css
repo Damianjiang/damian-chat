@@ -1,0 +1,79 @@
+/* 页面/面板切换使用 Vuetify 官方内置过渡（slide-x / slide-x-reverse / fade / dialog），这里只保留舞台布局与性能优化 */
+.wx-route-stage {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.wx-route-page {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  backface-visibility: hidden;
+}
+
+.wx-phone-stage {
+  position: relative;
+  overflow: hidden;
+}
+
+.wx-phone-pane,
+.wx-pane-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  backface-visibility: hidden;
+}
+
+/* 页面过渡期间临时关闭后代毛玻璃重算，动画结束自动恢复 */
+.slide-x-transition-enter-active :is(.v-card, .v-list, .v-sheet, .v-toolbar, .v-navigation-drawer),
+.slide-x-transition-leave-active :is(.v-card, .v-list, .v-sheet, .v-toolbar, .v-navigation-drawer),
+.slide-x-reverse-transition-enter-active :is(.v-card, .v-list, .v-sheet, .v-toolbar, .v-navigation-drawer),
+.slide-x-reverse-transition-leave-active :is(.v-card, .v-list, .v-sheet, .v-toolbar, .v-navigation-drawer),
+.fade-transition-enter-active :is(.v-card, .v-list, .v-sheet, .v-toolbar, .v-navigation-drawer),
+.fade-transition-leave-active :is(.v-card, .v-list, .v-sheet, .v-toolbar, .v-navigation-drawer) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 异步面板加载占位：三颗呼吸点 */
+.wx-pane-loading-dot {
+  display: block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9ba1a6;
+  opacity: 0.35;
+  animation: wx-pane-dot 1.1s ease-in-out infinite;
+}
+
+.wx-pane-loading-dot:nth-child(2) { animation-delay: 0.18s; }
+.wx-pane-loading-dot:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes wx-pane-dot {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+/* 底部导航文字样式；点击水波纹与过渡由 Vuetify 官方按钮组件提供 */
+.wx-bottom-nav .v-btn {
+  text-transform: none;
+  font-size: 11px;
+}
+
+.v-bottom-navigation .v-btn[active],
+.v-bottom-navigation .v-btn--active {
+  color: rgb(var(--v-theme-primary));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-pane-loading-dot { animation: none !important; }
+}

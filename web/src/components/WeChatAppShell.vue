@@ -1,7 +1,7 @@
 <template>
-  <v-app-bar v-if="mode === 'two'" class="wx-shell-bar" density="compact" flat>
+  <v-app-bar v-if="mode === 'two'" flat border="b" density="compact" color="surface">
     <v-tabs v-model="tab" height="48">
-      <v-tab v-for="t in topTabs" :key="t.value" class="wx-top-tab" :value="t.value">
+      <v-tab v-for="t in topTabs" :key="t.value" :value="t.value">
         {{ t.label }}
       </v-tab>
     </v-tabs>
@@ -9,34 +9,32 @@
 
   <v-navigation-drawer
     v-if="mode === 'three'"
-    class="wx-rail"
     :disable-resize-watcher="true"
     permanent
-    width="76"
+    width="88"
+    border="e"
   >
-    <v-list class="pt-1" lines="one">
+    <v-list nav density="compact" class="pa-2">
       <v-list-item
         v-for="item in railItems"
         :key="item.to"
         :active="isRailActive(item)"
-        class="wx-rail-item"
+        :class="{ 'wx-nav-unread': item.to === '/chat' && totalUnread > 0 }"
+        :prepend-icon="item.icon"
+        :title="item.label"
+        active-color="primary"
+        rounded="lg"
+        class="text-center"
         @click="navigate(item.to)"
-      >
-        <div class="wx-rail-inner">
-          <v-icon :class="isRailActive(item) ? 'text-primary' : ''" :icon="item.icon" size="22" />
-          <span class="wx-rail-label">{{ item.label }}</span>
-        </div>
-      </v-list-item>
+      />
     </v-list>
   </v-navigation-drawer>
 
-  <v-main class="wx-main">
-
+  <v-main class="h-screen overflow-hidden">
     <template v-if="mode === 'page'">
-      <v-sheet class="wx-phone-page" flat>
-
+      <v-sheet class="wx-phone-stage h-100 position-relative overflow-hidden" flat>
         <transition appear :name="phoneTransition">
-          <component :is="phoneComponent" :key="phoneKey" class="wx-panes wx-scroll" />
+          <component :is="phoneComponent" :key="phoneKey" class="wx-phone-pane d-flex flex-column overflow-hidden" />
         </transition>
       </v-sheet>
 
@@ -45,6 +43,7 @@
           v-for="b in bottomItems"
           :key="b.to"
           :active="bottomTab === b.to"
+          :class="{ 'wx-nav-unread': b.to === '/chat' && totalUnread > 0 }"
           :icon="b.icon"
           :text="b.label"
           @click="navigate(b.to)"
@@ -52,68 +51,49 @@
       </v-bottom-navigation>
     </template>
 
-    <div v-else class="wx-columns" :class="{ 'wx-columns--moments': momentsWide }">
-      <div v-if="!momentsWide" class="wx-middle-col" :class="wxMiddleClass">
-
-        <keep-alive>
-          <transition appear name="wx-fade">
-            <component :is="sectionPane" :key="section" class="wx-panes wx-scroll" />
-          </transition>
-        </keep-alive>
+    <div v-else class="d-flex h-100 w-100 overflow-hidden">
+      <div
+        v-if="!momentsWide && !meWide"
+        class="h-100 overflow-hidden border-e position-relative"
+        :style="{ flex: mode === 'three' ? '0 0 clamp(340px, 30vw, 400px)' : '1 1 360px', minWidth: '320px', maxWidth: mode === 'three' ? undefined : '440px' }"
+      >
+        <transition :name="sectionTransition">
+          <component :is="sectionPane" :key="section" class="wx-pane-fill d-flex flex-column overflow-hidden" />
+        </transition>
       </div>
 
-      <div class="wx-right-col">
-
-        <template v-if="momentsWide">
-          <keep-alive>
-            <transition appear name="wx-fade">
-              <component :is="sectionPane" :key="section" class="wx-panes wx-scroll" />
-            </transition>
-          </keep-alive>
-        </template>
-
-        <template v-else-if="detailPane">
-          <transition appear name="wx-slide">
-            <component :is="detailPane" :key="detailKey" class="wx-panes" />
-          </transition>
-        </template>
-
-        <template v-else>
-          <v-sheet class="wx-placeholder d-flex flex-column align-center justify-center" flat>
-
-            <div class="wx-empty-art">
-              <v-icon color="primary" :icon="placeholderIcon" size="64" />
-            </div>
-
-            <div class="wx-empty-title">{{ placeholderText }}</div>
-            <div class="wx-empty-hint">{{ placeholderHint }}</div>
+      <div class="h-100 flex-grow-1 overflow-hidden position-relative" style="min-width: 0">
+        <transition :name="rightTransition">
+          <component :is="rightPane" v-if="rightPane" :key="rightKey" class="wx-pane-fill d-flex flex-column overflow-hidden" />
+          <v-sheet v-else key="placeholder" class="wx-pane-fill d-flex flex-column align-center justify-center" flat>
+            <v-icon color="primary" :icon="placeholderIcon" size="64" class="mb-4" />
+            <div class="text-body-1 text-medium-emphasis">{{ placeholderText }}</div>
+            <div class="text-body-2 text-disabled mt-1">{{ placeholderHint }}</div>
           </v-sheet>
-        </template>
+        </transition>
       </div>
     </div>
   </v-main>
 
-  <v-dialog v-model="wxidPromptOpen" persistent max-width="360">
-    <v-card class="pa-2">
-      <v-card-title class="text-body-large font-weight-medium">{{ t('shell.wxid.prompt.title') }}</v-card-title>
+  <v-dialog v-model="wxidPromptOpen" persistent max-width="380">
+    <v-card>
+      <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('shell.wxid.prompt.title') }}</v-card-title>
       <v-card-text>
-        <div class="text-body-medium mb-2">{{ t('shell.wxid.prompt.body') }}</div>
-        <div class="text-body-small text-warning mb-3">{{ t('shell.wxid.prompt.warn') }}</div>
+        <div class="text-body-2 mb-2">{{ t('shell.wxid.prompt.body') }}</div>
+        <div class="text-body-2 text-warning mb-3">{{ t('shell.wxid.prompt.warn') }}</div>
         <v-text-field
           v-model="wxidInput"
-          density="compact"
-          hide-details
           :placeholder="t('shell.wxid.prompt.ph')"
-          variant="solo"
+          hide-details
         />
-        <div v-if="wxidError" class="text-body-small text-error mt-2">{{ wxidError }}</div>
+        <div v-if="wxidError" class="text-body-2 text-error mt-2">{{ wxidError }}</div>
       </v-card-text>
       <v-card-actions>
         <v-btn variant="text" @click="ackWxidPrompt">{{ t('shell.wxid.prompt.later') }}</v-btn>
         <v-spacer />
-
         <v-btn
           color="primary"
+          variant="flat"
           :loading="wxidBusy"
           :disabled="!/^[a-z][a-z0-9_-]{5,19}$/.test(wxidInput)"
           @click="saveWxid"
@@ -131,46 +111,25 @@
 
   import { api } from '@/lib/api'
   import { layoutMode } from '@/lib/device'
+  import { directionTransition, navMotion } from '@/lib/navigationMotion'
   import { t } from '@/lib/i18n'
   import { useAuthStore } from '@/stores/auth'
+  import { useConversationsStore } from '@/stores/conversations'
   import SliderCaptcha from '@/components/SliderCaptcha.vue'
-
-  const DOT_BASE: Record<string, string> = {
-    display: 'block',
-    flex: '0 0 auto',
-    width: '8px',
-    height: '8px',
-    borderRadius: '50%',
-    background: '#9ba1a6',
-    opacity: '0.35',
-    animation: 'wx-pane-dot 1.1s ease-in-out infinite',
-  }
 
   const PaneLoading = defineComponent({
     name: 'PaneLoading',
     render () {
       return h('div', {
-        class: 'wx-pane-loading',
-        style: {
-          display: 'flex',
-          flexDirection: 'row',
-          flexWrap: 'nowrap',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '7px',
-          width: '100%',
-          height: '100%',
-          minHeight: '120px',
-          background: 'transparent',
-        },
+        class: 'd-flex align-center justify-center h-100',
+        style: { display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: '7px', width: '100%', height: '100%', minHeight: '120px' },
       }, [
-        h('span', { class: 'wx-pane-loading-dot', style: { ...DOT_BASE } }),
-        h('span', { class: 'wx-pane-loading-dot', style: { ...DOT_BASE, animationDelay: '0.18s' } }),
-        h('span', { class: 'wx-pane-loading-dot', style: { ...DOT_BASE, animationDelay: '0.36s' } }),
+        h('span', { class: 'wx-pane-loading-dot' }),
+        h('span', { class: 'wx-pane-loading-dot' }),
+        h('span', { class: 'wx-pane-loading-dot' }),
       ])
     },
   })
-
   const paneLoaders: Array<() => Promise<any>> = []
   const pane = (load: () => Promise<any>) => {
     paneLoaders.push(load)
@@ -199,7 +158,6 @@
     personalize: pane(() => import('@/views/panes/PersonalizePane.vue')),
     blocked: pane(() => import('@/views/panes/BlockedUsersPane.vue')),
     profile: pane(() => import('@/views/panes/ProfilePane.vue')),
-    emojis: pane(() => import('@/views/panes/EmojiStorePane.vue')),
     favorites: pane(() => import('@/views/panes/FavoritesPane.vue')),
   }
 
@@ -224,15 +182,11 @@
 
   const phoneKey = computed(() => `${section.value}:${detail.value ?? ''}`)
 
+  const phoneTransition = computed(() => directionTransition(navMotion.dir))
+  const sectionTransition = computed(() => directionTransition(navMotion.dir))
+
   const detailKey = computed(() =>
     detail.value === 'contact' ? `${detail.value}:${route.params.id ?? ''}` : (detail.value ?? ''))
-
-  const phoneTransition = ref('wx-fade')
-  watch(() => [section.value, detail.value ?? ''] as [string, string], ([, nd], [, od]) => {
-    if (nd && !od) phoneTransition.value = 'wx-push'
-    else if (!nd && od) phoneTransition.value = 'wx-pop'
-    else phoneTransition.value = 'wx-fade'
-  })
 
   const phoneComponent = computed(() => {
     if (detail.value) return detailPanes[detail.value]
@@ -249,6 +203,10 @@
     { icon: 'mdi-compass', label: t('nav.discovery'), to: '/discovery' },
     { icon: 'mdi-account-outline', label: t('nav.me'), to: '/me' },
   ])
+
+  const convStore = useConversationsStore()
+  const totalUnread = computed(() =>
+    convStore.sessions.reduce((n, s) => n + (s.hidden ? 0 : Math.max(0, s.unread || 0)), 0))
 
   const bottomTab = computed(() => `/${section.value}`)
 
@@ -276,14 +234,29 @@
   function isRailActive (item: { to: string, prefix?: string }) {
     return route.path === item.to || (item.prefix ? route.path.startsWith(item.prefix) : false)
   }
-
-  const wxMiddleClass = computed(() => (mode.value === 'three' ? 'wx-mid-3' : 'wx-mid-2'))
+  const meWide = computed(() => section.value === 'me')
 
   const momentsWide = computed(() =>
     mode.value !== 'page'
     && section.value === 'moments'
     && detail.value !== 'moments',
   )
+
+  const rightPane = computed(() => {
+    if (momentsWide.value) return sectionPane.value
+    if (detailPane.value) return detailPane.value
+    if (meWide.value) return sectionPane.value
+    return null
+  })
+
+  const rightKey = computed(() => detailPane.value ? `detail:${detailKey.value}` : `section:${section.value}`)
+
+  const rightTransition = computed(() => {
+    if (detailPane.value || meWide.value || momentsWide.value) {
+      return directionTransition(navMotion.dir)
+    }
+    return 'fade-transition'
+  })
 
   const placeholderMap: Record<string, { icon: string, key: string }> = {
     chat: { icon: 'mdi-chat-outline', key: 'shell.empty.chat' },
@@ -385,174 +358,20 @@ async function ackWxidPrompt () {
 </script>
 
 <style scoped>
-.wx-shell-bar {
-  z-index: 5;
-}
-
-.wx-top-tab {
-  min-width: 110px;
-}
-
-.wx-rail {
-  width: 88px;
-  background: rgb(var(--v-theme-surface));
-  border-right: 1px solid rgb(var(--v-theme-wechat-divider, #e5e5e5));
-}
-
-.wx-rail-item {
-  padding: 0 !important;
-  min-width: 0 !important;
-  margin: 2px 8px;
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.wx-rail-item.v-list-item--active {
-  background: rgb(var(--v-theme-on-surface), 0.06);
-}
-
-.wx-rail-item.v-list-item--active .wx-rail-label {
-  color: rgb(var(--v-theme-primary));
-  font-weight: 500;
-}
-
-.wx-rail-item :deep(.v-list-item__content) {
-  width: 100%;
-  min-width: 0;
-  padding: 0 !important;
-}
-
-.wx-rail-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  padding: 10px 0;
-}
-
-.wx-rail-label {
-  font-size: 12px;
-  line-height: 1.2;
-  white-space: nowrap;
-  text-align: center;
-  color: inherit;
-}
-
-.wx-main {
+.wx-nav-unread :deep(.v-icon) {
   position: relative;
-
-  height: calc(100dvh - var(--v-app-bar-height, 0px));
-  min-height: 0;
-  overflow: hidden;
 }
 
-.wx-phone-page {
-
-  position: relative;
-  height: 100%;
-  min-height: 0;
-  max-height: 100%;
-  overflow: hidden;
-}
-
-.wx-phone-page > .wx-panes {
+.wx-nav-unread :deep(.v-icon)::after {
+  content: '';
   position: absolute;
-  inset: 0;
-}
-
-.wx-bottom-nav {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 5;
-  box-shadow: 0 0 12px rgba(0, 0, 0, 0.08);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.wx-columns {
-  display: flex;
-  height: 100%;
-  width: 100%;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.wx-mid-2 {
-  flex: 1 1 360px;
-  min-width: 320px;
-  max-width: 440px;
-}
-
-.wx-mid-3 {
-  flex: 0 0 clamp(340px, 30vw, 400px);
-}
-
-.wx-middle-col,
-.wx-right-col {
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-  border-right: 1px solid rgb(var(--v-theme-wechat-divider, #e5e5e5));
-
-  position: relative;
-}
-
-.wx-middle-col > .wx-panes,
-.wx-right-col > .wx-panes {
-  position: absolute;
-  inset: 0;
-}
-
-.wx-right-col {
-  border-right: none;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.wx-columns--moments .wx-right-col > .wx-panes {
-  left: 0;
-  right: 0;
-  width: auto;
-  max-width: none;
-  transform: none;
-}
-
-.wx-panes {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-height: 0;
-}
-
-.wx-placeholder {
-  height: 100%;
-  min-height: 0;
-  background: rgb(var(--v-theme-surface));
-}
-
-.wx-empty-art {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 132px;
-  height: 132px;
-  margin-bottom: 20px;
+  top: -1px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: rgb(var(--v-theme-on-surface), 0.04);
-}
-
-.wx-empty-title {
-  font-size: 15px;
-  color: rgb(var(--v-theme-on-surface), 0.65);
-}
-
-.wx-empty-hint {
-  margin-top: 6px;
-  font-size: 13px;
-  color: rgb(var(--v-theme-on-surface), 0.4);
+  background: rgb(var(--v-theme-wechat-unread));
+  border: 1.5px solid rgb(var(--v-theme-surface));
+  box-sizing: content-box;
 }
 </style>

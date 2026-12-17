@@ -7,9 +7,6 @@ import { formatTime } from '../format'
 import { showToast, toastError } from '../toast'
 import { t } from '../i18n'
 
-import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
-import SaveBar from '../components/SaveBar.vue'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -65,140 +62,115 @@ onMounted(() => { void load() })
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('honeypot.title')">
-      <template #actions>
-        <v-btn variant="text" :loading="loading" @click="load">
-          {{ t('common.refresh') }}
-        </v-btn>
-      </template>
-    </PageHeader>
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('honeypot.title') }}</h1>
+      <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
+    </div>
 
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h2 class="card-head__title">{{ t('honeypot.config.title') }}</h2>
-      </div>
-      <div class="card-body">
-        <div class="switch-list">
-          <div class="switch-tile">
-            <v-switch v-model="enabled" :label="t('honeypot.config.enabled')" />
-          </div>
-          <div class="switch-tile">
-            <v-switch v-model="tarpit" :label="t('honeypot.config.tarpit')" />
-          </div>
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('honeypot.config.title') }}</v-card-title>
+      <v-card-text>
+        <div class="d-flex flex-column ga-3">
+          <v-switch v-model="enabled" :label="t('honeypot.config.enabled')" hide-details />
+          <v-switch v-model="tarpit" :label="t('honeypot.config.tarpit')" hide-details />
         </div>
-        </div>
+      </v-card-text>
     </v-card>
 
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h2 class="card-head__title">
-          {{ t('honeypot.events.title') }}
-          <span class="count-badge">{{ data?.events.length ?? 0 }}</span>
-        </h2>
-      </div>
-      <div class="card-body">
-        <div v-if="loading && !data" class="boot-block">
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
+        {{ t('honeypot.events.title') }}
+        <v-chip size="x-small" variant="tonal" color="primary">{{ data?.events.length ?? 0 }}</v-chip>
+      </v-card-title>
+      <v-card-text>
+        <div v-if="loading && !data" class="d-flex flex-column align-center justify-center ga-3 py-12">
           <v-progress-circular indeterminate color="primary" size="34" width="3" />
-          <span>{{ t('common.loading') }}</span>
+          <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
         </div>
-        <EmptyState
+        <v-empty-state
           v-else-if="!data || data.events.length === 0"
+          class="py-8"
           icon="mdi-bug-outline"
           :title="t('honeypot.events.empty')"
-          :hint="t('honeypot.events.emptyHint')"
+          :text="t('honeypot.events.emptyHint')"
         />
-        <div v-else class="table-wrap">
-          <table class="admin-table admin-table--xwide">
-            <thead>
-              <tr>
-                <th>{{ t('common.time') }}</th>
-                <th>{{ t('honeypot.col.ip') }}</th>
-                <th>{{ t('honeypot.col.method') }}</th>
-                <th>{{ t('honeypot.col.path') }}</th>
-                <th>{{ t('honeypot.col.lure') }}</th>
-                <th>{{ t('honeypot.col.delay') }}</th>
-                <th>{{ t('honeypot.col.canary') }}</th>
-                <th>{{ t('honeypot.col.action') }}</th>
-                <th>{{ t('honeypot.col.ua') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(ev, i) in data?.events ?? []" :key="i">
-                <td class="cell-nowrap mono" :data-label="t('common.time')">{{ formatTime(ev.ts) }}</td>
-                <td class="cell-nowrap mono" :data-label="t('honeypot.col.ip')">{{ ev.ip || t('common.dash') }}</td>
-                <td class="cell-nowrap" :data-label="t('honeypot.col.method')"><span class="pill method-pill">{{ ev.method || t('common.dash') }}</span></td>
-                <td class="cell-path mono" :data-label="t('honeypot.col.path')">{{ ev.path }}</td>
-                <td class="cell-nowrap" :data-label="t('honeypot.col.lure')">{{ ev.lure || t('common.dash') }}</td>
-                <td class="cell-nowrap" :data-label="t('honeypot.col.delay')">{{ ev.delayMs }}</td>
-                <td class="cell-wrap mono" :data-label="t('honeypot.col.canary')">{{ (ev.canaries ?? []).join(', ') || t('common.dash') }}</td>
-                <td class="cell-nowrap" :data-label="t('honeypot.col.action')">{{ ev.action || t('common.dash') }}</td>
-                <td class="cell-ua" :data-label="t('honeypot.col.ua')">{{ ev.ua || t('common.dash') }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <v-table v-else hover density="comfortable" class="text-body-2">
+          <thead>
+            <tr>
+              <th>{{ t('common.time') }}</th>
+              <th>{{ t('honeypot.col.ip') }}</th>
+              <th>{{ t('honeypot.col.method') }}</th>
+              <th>{{ t('honeypot.col.path') }}</th>
+              <th>{{ t('honeypot.col.lure') }}</th>
+              <th>{{ t('honeypot.col.delay') }}</th>
+              <th>{{ t('honeypot.col.canary') }}</th>
+              <th>{{ t('honeypot.col.action') }}</th>
+              <th>{{ t('honeypot.col.ua') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(ev, i) in data?.events ?? []" :key="i">
+              <td class="text-no-wrap">{{ formatTime(ev.ts) }}</td>
+              <td class="text-no-wrap">{{ ev.ip || t('common.dash') }}</td>
+              <td class="text-no-wrap"><v-chip size="small" variant="tonal">{{ ev.method || t('common.dash') }}</v-chip></td>
+              <td class="text-caption">{{ ev.path }}</td>
+              <td class="text-no-wrap">{{ ev.lure || t('common.dash') }}</td>
+              <td class="text-no-wrap">{{ ev.delayMs }}</td>
+              <td class="text-caption">{{ (ev.canaries ?? []).join(', ') || t('common.dash') }}</td>
+              <td class="text-no-wrap">{{ ev.action || t('common.dash') }}</td>
+              <td class="text-caption" style="max-width: 320px; word-break: break-word">{{ ev.ua || t('common.dash') }}</td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
     </v-card>
 
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h2 class="card-head__title">
-          {{ t('honeypot.canaries.title') }}
-          <span class="count-badge">{{ data?.canaries.length ?? 0 }}</span>
-        </h2>
-      </div>
-      <div class="card-body">
-        <EmptyState
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
+        {{ t('honeypot.canaries.title') }}
+        <v-chip size="x-small" variant="tonal" color="primary">{{ data?.canaries.length ?? 0 }}</v-chip>
+      </v-card-title>
+      <v-card-text>
+        <v-empty-state
           v-if="!data || data.canaries.length === 0"
+          class="py-8"
           icon="mdi-key-variant"
           :title="t('honeypot.canaries.empty')"
-          :hint="t('honeypot.canaries.emptyHint')"
+          :text="t('honeypot.canaries.emptyHint')"
         />
-        <div v-else class="table-wrap">
-          <table class="admin-table admin-table--wide">
-            <thead>
-              <tr>
-                <th>{{ t('honeypot.col.id') }}</th>
-                <th>{{ t('honeypot.col.type') }}</th>
-                <th>{{ t('honeypot.col.value') }}</th>
-                <th>{{ t('honeypot.col.createdAt') }}</th>
-                <th>{{ t('honeypot.col.plantedAt') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="c in data?.canaries ?? []" :key="c.id">
-                <td class="cell-nowrap mono" :data-label="t('honeypot.col.id')">{{ c.id }}</td>
-                <td class="cell-nowrap" :data-label="t('honeypot.col.type')">{{ c.type }}</td>
-                <td class="cell-wrap mono break-all" :data-label="t('honeypot.col.value')">{{ c.value }}</td>
-                <td class="cell-nowrap mono" :data-label="t('honeypot.col.createdAt')">{{ formatTime(c.createdAt) }}</td>
-                <td class="cell-nowrap mono" :data-label="t('honeypot.col.plantedAt')">{{ formatTime(c.plantedAt) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <v-table v-else hover density="comfortable" class="text-body-2">
+          <thead>
+            <tr>
+              <th>{{ t('honeypot.col.id') }}</th>
+              <th>{{ t('honeypot.col.type') }}</th>
+              <th>{{ t('honeypot.col.value') }}</th>
+              <th>{{ t('honeypot.col.createdAt') }}</th>
+              <th>{{ t('honeypot.col.plantedAt') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="c in data?.canaries ?? []" :key="c.id">
+              <td class="text-no-wrap">{{ c.id }}</td>
+              <td class="text-no-wrap">{{ c.type }}</td>
+              <td class="text-caption" style="word-break: break-all">{{ c.value }}</td>
+              <td class="text-no-wrap">{{ formatTime(c.createdAt) }}</td>
+              <td class="text-no-wrap">{{ formatTime(c.plantedAt) }}</td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
     </v-card>
 
-    <SaveBar
-      :dirty="dirty"
-      :saving="saving"
-      :disabled="!data || loading"
-      @save="saveSwitch"
-      @discard="discard"
-    />
+    <v-sheet color="surface-variant" rounded="lg" class="d-flex flex-wrap align-center ga-3 pa-3">
+      <v-chip :color="dirty ? 'warning' : undefined" :variant="dirty ? 'tonal' : 'text'" size="small">
+        {{ dirty ? t('common.saveBar.dirty') : t('common.saveBar.clean') }}
+      </v-chip>
+      <v-spacer />
+      <v-btn v-if="dirty" variant="text" :disabled="saving" @click="discard">{{ t('common.saveBar.discard') }}</v-btn>
+      <v-btn color="primary" variant="flat" :loading="saving" :disabled="!data || loading || (!dirty && !saving)" @click="saveSwitch">
+        {{ saving ? t('common.saveBar.saving') : t('common.saveBar.save') }}
+      </v-btn>
+    </v-sheet>
   </div>
 </template>
-
-<style scoped>
-.switch-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.method-pill {
-  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
-  font-size: 0.74rem;
-}
-</style>

@@ -7,8 +7,6 @@ import { formatTime } from '../format'
 import { showToast, toastError } from '../toast'
 import { t } from '../i18n'
 
-import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
 
 const loading = ref(false)
 const deleting = ref(false)
@@ -57,75 +55,62 @@ onMounted(() => { void load() })
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('feedback.title')">
-      <template #actions>
-        <v-btn variant="text" :loading="loading" @click="load">
-          {{ t('common.refresh') }}
-        </v-btn>
-      </template>
-    </PageHeader>
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('feedback.title') }}</h1>
+      <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
+    </div>
 
-    <v-card class="surface-card">
-      <div class="card-body">
-        <div v-if="loading && items.length === 0" class="boot-block">
+    <v-card variant="flat">
+      <v-card-text>
+        <div v-if="loading && items.length === 0" class="d-flex flex-column align-center justify-center ga-3 py-12">
           <v-progress-circular indeterminate color="primary" size="34" width="3" />
-          <span>{{ t('common.loading') }}</span>
+          <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
         </div>
-        <EmptyState v-else-if="items.length === 0" icon="mdi-comment-question-outline" :title="t('feedback.empty')" :hint="t('feedback.emptyHint')" />
-        <div v-else class="table-wrap">
-          <table class="admin-table admin-table--wide">
-            <thead>
-              <tr>
-                <th>{{ t('common.time') }}</th>
-                <th>{{ t('common.name') }}</th>
-                <th>{{ t('feedback.col.nickname') }}</th>
-                <th>{{ t('feedback.col.body') }}</th>
-                <th>{{ t('feedback.col.client') }}</th>
-                <th>{{ t('common.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="f in items" :key="f.id">
-                <td class="cell-nowrap mono" :data-label="t('common.time')">{{ formatTime(f.ts) }}</td>
-                <td class="cell-nowrap mono" :data-label="t('common.name')">{{ f.user || t('common.dash') }}</td>
-                <td :data-label="t('feedback.col.nickname')">{{ f.nickname || t('common.dash') }}</td>
-                <td class="cell-wrap feedback-body" :data-label="t('feedback.col.body')">{{ f.body }}</td>
-                <td class="cell-nowrap text-muted feedback-client" :data-label="t('feedback.col.client')">{{ f.client || t('common.dash') }}</td>
-                <td class="cell-actions" :data-label="t('common.actions')">
-                  <v-btn size="small" variant="text" color="error" @click="askDelete(f)">
-                    {{ t('common.delete') }}
-                  </v-btn>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <v-empty-state
+          v-else-if="items.length === 0"
+          class="py-8"
+          icon="mdi-comment-question-outline"
+          :title="t('feedback.empty')"
+          :text="t('feedback.emptyHint')"
+        />
+        <v-table v-else hover density="comfortable" class="text-body-2">
+          <thead>
+            <tr>
+              <th>{{ t('common.time') }}</th>
+              <th>{{ t('common.name') }}</th>
+              <th>{{ t('feedback.col.nickname') }}</th>
+              <th>{{ t('feedback.col.body') }}</th>
+              <th>{{ t('feedback.col.client') }}</th>
+              <th>{{ t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="f in items" :key="f.id">
+              <td class="text-no-wrap">{{ formatTime(f.ts) }}</td>
+              <td class="text-no-wrap">{{ f.user || t('common.dash') }}</td>
+              <td>{{ f.nickname || t('common.dash') }}</td>
+              <td style="white-space: pre-wrap; line-height: 1.55">{{ f.body }}</td>
+              <td class="text-no-wrap text-medium-emphasis text-caption">{{ f.client || t('common.dash') }}</td>
+              <td class="text-no-wrap">
+                <v-btn size="small" variant="text" color="error" @click="askDelete(f)">{{ t('common.delete') }}</v-btn>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
     </v-card>
 
-    <v-dialog v-model="confirmOpen" max-width="440px" class="admin-dialog">
+    <v-dialog v-model="confirmOpen" max-width="440">
       <v-card>
-        <v-card-title>{{ t('feedback.deleteConfirmTitle') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('feedback.deleteConfirmTitle') }}</v-card-title>
         <v-card-text>{{ t('feedback.deleteConfirm') }}</v-card-text>
         <v-card-actions>
-          <v-btn variant="text" :disabled="deleting" @click="confirmOpen = false">
-            {{ t('common.cancel') }}
-          </v-btn>
-          <v-btn color="error" :loading="deleting" @click="submitDelete">{{ t('common.confirm') }}</v-btn>
+          <v-btn variant="text" :disabled="deleting" @click="confirmOpen = false">{{ t('common.cancel') }}</v-btn>
+          <v-spacer />
+          <v-btn color="error" variant="flat" :loading="deleting" @click="submitDelete">{{ t('common.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
   </div>
 </template>
-
-<style scoped>
-.feedback-body {
-  white-space: pre-wrap;
-  line-height: 1.55;
-}
-
-.feedback-client {
-  font-size: 0.78rem;
-}
-</style>

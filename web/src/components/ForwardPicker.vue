@@ -3,7 +3,7 @@
     :model-value="modelValue"
     fullscreen
     scrollable
-    transition="wx-fade"
+    transition="dialog-bottom-transition"
     @update:model-value="v => emit('update:modelValue', v)"
   >
     <v-card color="wechat-chat-bg">

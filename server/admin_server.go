@@ -149,6 +149,7 @@ func buildAdminHandler(app *App, webRoot string) http.Handler {
 	// 中间件（由外到内）：安全头（不启用 HSTS，纯 HTTP 回环）→ 语言 → 异常兜底 → 请求体上限 →
 	var h http.Handler = mux
 	h = mwAdminHostGuard(h)
+	h = mwAdminRateLimit(h)
 	h = mwReplayProtect(app, h)
 	h = mwGzip(h)
 	h = mwRequestHeaderGuard(true, h)
@@ -163,6 +164,7 @@ func newAdminServer(app *App, webRoot string) *http.Server {
 	return &http.Server{
 		Handler:           buildAdminHandler(app, webRoot),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       2 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
 	}

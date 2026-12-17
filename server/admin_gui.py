@@ -35,11 +35,18 @@ try:
     import tkinter as tk
     from tkinter import ttk, messagebox
 except ImportError:
-    sys.stderr.write("错误：当前 Python 缺少 tkinter 组件，请安装带 Tcl/Tk 的 Python 3。\n")
+    if sys.stderr:
+        sys.stderr.write("错误：当前 Python 缺少 tkinter 组件，请安装带 Tcl/Tk 的 Python 3。\n")
     sys.exit(1)
 
 # 路径按脚本位置推导，不硬编码中文绝对路径
-BASE_DIR = Path(__file__).resolve().parent
+def _app_base_dir():
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+BASE_DIR = _app_base_dir()
 ROOT_DIR = BASE_DIR.parent
 CONFIG_FILE = BASE_DIR / "wxadmin.json"
 LOG_DIR = BASE_DIR / "logs"
@@ -763,7 +770,7 @@ def _run_gui_set_superadmin(username, password, nickname=""):
     返回 (ok, error_message, action)。
     """
     if not EXE_FILE.exists():
-        return False, "未找到 wechatweb.exe，请先运行 启动.bat 编译后端", ""
+        return False, "未找到 wechatweb.exe，请确认 wechatweb.exe 位于本程序同一目录", ""
     payload = json.dumps(
         {"username": username, "password": password, "nickname": nickname or ""},
         ensure_ascii=False,
@@ -1438,7 +1445,7 @@ class AdminApp:
             return
         if not EXE_FILE.exists():
             messagebox.showwarning(
-                "缺少程序", "未找到 wechatweb.exe，请先运行 启动.bat 编译后端。",
+                "缺少程序", "未找到 wechatweb.exe，请确认 wechatweb.exe 位于本程序同一目录。",
                 parent=self.root,
             )
             return
@@ -1618,7 +1625,7 @@ class AdminApp:
         user, admin = ports
 
         if not EXE_FILE.exists():
-            msg = "未找到 wechatweb.exe，请先运行 启动.bat 编译后端。"
+            msg = "未找到 wechatweb.exe，请确认 wechatweb.exe 位于本程序同一目录。"
             if auto:
                 self._handle_auto_failure(msg)
             else:
@@ -1704,6 +1711,7 @@ class AdminApp:
         env["WX_ADMIN_LISTEN"] = "127.0.0.1:%d" % admin
         env["WX_SHUTDOWN_TOKEN"] = self.token
         flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+        si = _hidden_startupinfo()
         try:
             proc = subprocess.Popen(
                 [str(EXE_FILE)],
@@ -1713,6 +1721,7 @@ class AdminApp:
                 stdout=(log_handle if log_handle is not None else subprocess.DEVNULL),
                 stderr=subprocess.STDOUT,
                 creationflags=flags,
+                startupinfo=si,
             )
         except Exception as exc:
             self._close_log_handle()
@@ -1878,7 +1887,7 @@ class AdminApp:
         user, admin = ports
         if not EXE_FILE.exists():
             messagebox.showwarning(
-                "缺少程序", "未找到 wechatweb.exe，请先运行 启动.bat 编译后端。",
+                "缺少程序", "未找到 wechatweb.exe，请确认 wechatweb.exe 位于本程序同一目录。",
                 parent=self.root,
             )
             return
@@ -2293,6 +2302,34 @@ class AdminApp:
         except Exception:
             pass
 
+def _hidden_startupinfo():
+    if not IS_WINDOWS:
+        return None
+    try:
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0
+        return si
+    except Exception:
+        return None
+
+def _hide_own_console():
+    """双击 .py 启动时隐藏 Python 自带的黑色控制台窗口；从终端启动则不动终端。"""
+    if not IS_WINDOWS:
+        return
+    try:
+        k32 = ctypes.windll.kernel32
+        u32 = ctypes.windll.user32
+        hwnd = k32.GetConsoleWindow()
+        if not hwnd:
+            return
+        buf = (ctypes.c_uint32 * 4)()
+        count = k32.GetConsoleProcessList(buf, 4)
+        if count <= 1:
+            u32.ShowWindow(hwnd, 0)
+    except Exception:
+        pass
+
 def _enable_dpi_awareness():
     """Windows 高分屏下让界面文字清晰（失败则忽略）。"""
     if not IS_WINDOWS:
@@ -2306,6 +2343,7 @@ def _enable_dpi_awareness():
             pass
 
 def main():
+    _hide_own_console()
     _enable_dpi_awareness()
     if not _acquire_single_instance():
         root = tk.Tk()
@@ -2337,5 +2375,6 @@ if __name__ == "__main__":
         try:
             messagebox.showerror("程序异常", "管理面板发生未捕获错误：\n%s" % _exc)
         except Exception:
-            sys.stderr.write("未捕获错误：%s\n" % _exc)
+            if sys.stderr:
+                sys.stderr.write("未捕获错误：%s\n" % _exc)
         sys.exit(1)

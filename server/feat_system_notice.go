@@ -71,6 +71,16 @@ func (s *DataStore) EnsureSystemConversationLocked() *Conversation {
 	return conv
 }
 
+func messageVisibleToUser(m *Message, userID string) bool {
+	if m == nil {
+		return false
+	}
+	if m.ConversationId == systemNoticeConvID && m.TargetUserId != "" && m.TargetUserId != userID {
+		return false
+	}
+	return true
+}
+
 func (a *App) handleAdminNoticesList(w http.ResponseWriter, r *http.Request) {
 	a.Store.Lock()
 	msgs := append([]*Message(nil), a.Store.MessagesOf(systemNoticeConvID)...)
@@ -84,6 +94,9 @@ func (a *App) handleAdminNoticesList(w http.ResponseWriter, r *http.Request) {
 	rows := make([]map[string]any, 0, n)
 	for i := len(msgs) - 1; i >= 0 && len(rows) < n; i-- {
 		m := msgs[i]
+		if m.TargetUserId != "" {
+			continue
+		}
 		rows = append(rows, map[string]any{
 			"id":        m.Id,
 			"content":   m.Content,
@@ -144,6 +157,7 @@ func (a *App) handleAdminNoticeCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Store.MarkDirty()
 	a.Store.Unlock()
+	a.Store.SaveNow()
 
 	a.Hub.BroadcastMessage(msg)
 	ok(w, map[string]any{"ok": true, "message": copyMessage(msg)})
@@ -209,6 +223,7 @@ func (a *App) handleAdminNoticeUpdate(w http.ResponseWriter, r *http.Request) {
 	updated := copyMessage(msg)
 	a.Store.MarkDirty()
 	a.Store.Unlock()
+	a.Store.SaveNow()
 
 	if conns := a.memberConnections(systemNoticeConvID); len(conns) > 0 {
 		a.Hub.SendToConnections(conns, "SystemNoticeUpdated", updated)
@@ -236,6 +251,7 @@ func (a *App) handleAdminNoticeRecall(w http.ResponseWriter, r *http.Request) {
 	refreshSystemNoticeLastAtLocked(conv, a.Store.MessagesOf(systemNoticeConvID))
 	a.Store.MarkDirty()
 	a.Store.Unlock()
+	a.Store.SaveNow()
 
 	if conns := a.memberConnections(systemNoticeConvID); len(conns) > 0 {
 		a.Hub.SendToConnections(conns, "MessageDeleted", systemNoticeConvID, id)
@@ -267,6 +283,7 @@ func (a *App) handleAdminNoticeDelete(w http.ResponseWriter, r *http.Request) {
 	refreshSystemNoticeLastAtLocked(conv, a.Store.MessagesOf(systemNoticeConvID))
 	a.Store.MarkDirty()
 	a.Store.Unlock()
+	a.Store.SaveNow()
 
 	if conns := a.memberConnections(systemNoticeConvID); len(conns) > 0 {
 		a.Hub.SendToConnections(conns, "MessageDeleted", systemNoticeConvID, id)

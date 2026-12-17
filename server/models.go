@@ -142,6 +142,7 @@ type Message struct {
 	PatTarget      *string
 	ClientMsgId    *string
 	Publisher      string
+	TargetUserId   string
 	Recalled       bool
 	CreatedAt      Time
 
@@ -281,8 +282,9 @@ type UserDeleteSummary struct {
 }
 
 type OnlineUser struct {
-	UserId     string
-	LastActive Time
+	UserId      string
+	LastActive  Time
+	ConnectedAt Time
 }
 
 type RefreshToken struct {

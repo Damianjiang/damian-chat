@@ -2,9 +2,15 @@
   <v-app>
 
     <template v-if="confirmed">
-      <transition name="wx-page" mode="out-in">
-        <router-view />
-      </transition>
+      <div class="wx-route-stage">
+        <router-view v-slot="{ Component, route }">
+          <transition :name="rootTransition">
+            <div :key="route.matched[0]?.path ?? route.path" class="wx-route-page">
+              <component :is="Component" />
+            </div>
+          </transition>
+        </router-view>
+      </div>
     </template>
     <browser-gate v-else @confirmed="onConfirmed" />
 
@@ -49,12 +55,13 @@
 </template>
 
 <script setup lang="ts">
-  import { onMounted, ref, watch } from 'vue'
+  import { computed, onMounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { useLocale } from 'vuetify'
   import BrowserGate from '@/components/BrowserGate.vue'
   import UpdateNotice from '@/components/UpdateNotice.vue'
   import { confirmState, resolveConfirm } from '@/lib/confirm'
+  import { directionTransition, navMotion } from '@/lib/navigationMotion'
   import { clearTokens, getAccessToken } from '@/lib/api'
   import { dismissSecurityAlert, securityAlertState } from '@/lib/securityAlert'
   import { readNotifyPrefs } from '@/lib/browserNotify'
@@ -68,6 +75,7 @@
   import { useThemeStore } from '@/stores/theme'
 
   const theme = useThemeStore()
+  const rootTransition = computed(() => directionTransition(navMotion.dir))
 
   const { current: vuetifyLocale } = useLocale()
   const langStore = useLanguageStore()

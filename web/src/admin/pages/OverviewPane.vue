@@ -6,8 +6,6 @@ import { getOnline, getOverview, type AdminOverview, type Online } from '../api'
 import { formatTime } from '../format'
 import { showToast, toastError } from '../toast'
 import { t } from '../i18n'
-import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
 
 const loading = ref(false)
 const booted = ref(false)
@@ -173,200 +171,221 @@ function pctRatio (n: number | undefined | null): number {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('overview.title')">
-      <template #actions>
-        <v-btn
-          variant="text"
-          @click="toggleAuto"
-        >
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('overview.title') }}</h1>
+      <div class="d-flex flex-wrap ga-2">
+        <v-btn variant="text" @click="toggleAuto">
           <span class="d-none d-sm-inline">{{ t('overview.autoRefresh') }}</span>
           <span class="d-sm-none">{{ autoRefresh ? '15s' : 'OFF' }}</span>
         </v-btn>
-        <v-btn
-          variant="text"
-          :loading="loading"
-          @click="load()"
-        >
-          {{ t('common.refresh') }}
-        </v-btn>
-      </template>
-    </PageHeader>
-
-    <div v-if="!booted" class="boot-block">
-      <v-progress-circular indeterminate color="primary" size="34" width="3" />
-      <span>{{ t('common.loading') }}</span>
+        <v-btn variant="text" :loading="loading" @click="load()">{{ t('common.refresh') }}</v-btn>
+      </div>
     </div>
 
+    <v-sheet v-if="!booted" color="transparent" class="d-flex flex-column align-center justify-center ga-3 py-12">
+      <v-progress-circular indeterminate color="primary" size="34" width="3" />
+      <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
+    </v-sheet>
+
     <template v-else-if="overview && server && users && attacks">
-      <div class="overview-updated">
+      <div class="text-caption text-medium-emphasis mb-3">
         {{ t('overview.updatedAt', { time: formatTime(updatedAt) }) }}
       </div>
 
-      <div class="kpi-panel">
-        <div class="kpi-card">
-          <div class="kpi-label">{{ t('overview.kpi.users') }}</div>
-          <div class="kpi-value">{{ fmtNum(users.total) }}</div>
-          <div class="kpi-sub">{{ t('overview.kpi.usersToday', { n: users.todayNew }) }}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">{{ t('overview.kpi.online') }}</div>
-          <div class="kpi-value">{{ fmtNum(users.online) }}</div>
-          <div class="kpi-sub">{{ t('overview.kpi.onlineSub') }}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">{{ t('overview.kpi.blocked') }}</div>
-          <div class="kpi-value">{{ fmtNum(attacks.blockedTotal) }}</div>
-          <div class="kpi-sub">{{ t('overview.kpi.blockedToday', { n: attacks.blockedToday }) }}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">{{ t('overview.kpi.bans') }}</div>
-          <div class="kpi-value">{{ fmtNum(attacks.bansTotal) }}</div>
-          <div class="kpi-sub">{{ t('overview.kpi.bansSub', { n: attacks.activeBans }) }}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">{{ t('overview.kpi.honeypot') }}</div>
-          <div class="kpi-value">{{ fmtNum(attacks.honeypotTotal) }}</div>
-          <div class="kpi-sub">
-            {{ t('overview.kpi.honeypotSub', { n: attacks.honeypotToday, state: attacks.honeypotOn ? t('overview.kpi.honeypotOn') : t('overview.kpi.honeypotOff') }) }}
-          </div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">{{ t('overview.kpi.cpu') }}</div>
-          <div class="kpi-value">{{ fmtPercent(server.cpuPercent) }}</div>
-          <div class="kpi-sub">{{ t('overview.kpi.cpuSub', { n: server.numCpu }) }}</div>
-        </div>
-      </div>
+      <v-row dense class="mb-2">
+        <v-col cols="6" md="4" lg="2">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.users') }}</div>
+              <div class="text-h5 font-weight-medium">{{ fmtNum(users.total) }}</div>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.usersToday', { n: users.todayNew }) }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="6" md="4" lg="2">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.online') }}</div>
+              <div class="text-h5 font-weight-medium">{{ fmtNum(users.online) }}</div>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.onlineSub') }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="6" md="4" lg="2">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.blocked') }}</div>
+              <div class="text-h5 font-weight-medium">{{ fmtNum(attacks.blockedTotal) }}</div>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.blockedToday', { n: attacks.blockedToday }) }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="6" md="4" lg="2">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.bans') }}</div>
+              <div class="text-h5 font-weight-medium">{{ fmtNum(attacks.bansTotal) }}</div>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.bansSub', { n: attacks.activeBans }) }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="6" md="4" lg="2">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.honeypot') }}</div>
+              <div class="text-h5 font-weight-medium">{{ fmtNum(attacks.honeypotTotal) }}</div>
+              <div class="text-caption text-medium-emphasis">
+                {{ t('overview.kpi.honeypotSub', { n: attacks.honeypotToday, state: attacks.honeypotOn ? t('overview.kpi.honeypotOn') : t('overview.kpi.honeypotOff') }) }}
+              </div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="6" md="4" lg="2">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.cpu') }}</div>
+              <div class="text-h5 font-weight-medium">{{ fmtPercent(server.cpuPercent) }}</div>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.cpuSub', { n: server.numCpu }) }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
 
-      <div class="res-grid">
-        <div class="res-card">
-          <div class="res-head">
-            <span class="res-label">{{ t('overview.kpi.memory') }}</span>
-            <span class="res-value">{{ fmtPercent(server.sysMemPercent) }}</span>
-          </div>
-          <div class="res-meter"><div class="res-meter__fill res-meter__fill--primary" :style="{ transform: `scaleX(${pctRatio(server.sysMemPercent)})` }" /></div>
-          <div class="res-sub">{{ t('overview.kpi.memorySub', { used: fmtMb(server.sysMemUsedMb), total: fmtMb(server.sysMemTotalMb) }) }}</div>
-        </div>
-        <div class="res-card">
-          <div class="res-head">
-            <span class="res-label">{{ t('overview.kpi.disk') }}</span>
-            <span class="res-value">{{ fmtPercent(server.diskUsedPercent) }}</span>
-          </div>
-          <div class="res-meter"><div class="res-meter__fill res-meter__fill--muted" :style="{ transform: `scaleX(${pctRatio(server.diskUsedPercent)})` }" /></div>
-          <div class="res-sub">{{ t('overview.kpi.diskSub', { free: fmtMb(server.diskFreeMb), total: fmtMb(server.diskTotalMb) }) }}</div>
-        </div>
-        <div class="res-card">
-          <div class="res-head">
-            <span class="res-label">{{ t('overview.kpi.runtime') }}</span>
-            <span class="res-value res-value--sm">{{ server.numCpu }} CPU</span>
-          </div>
-          <div class="res-sub mt-2">{{ t('overview.kpi.runtimeSub', { uptime: fmtUptime(overview.uptimeSeconds) }) }}</div>
-        </div>
-      </div>
+      <v-row dense class="mb-2">
+        <v-col cols="12" md="4">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="d-flex align-center justify-space-between mb-2">
+                <span class="text-body-2 text-medium-emphasis">{{ t('overview.kpi.memory') }}</span>
+                <span class="text-subtitle-1 font-weight-medium">{{ fmtPercent(server.sysMemPercent) }}</span>
+              </div>
+              <v-progress-linear :model-value="pctRatio(server.sysMemPercent) * 100" color="primary" height="6" rounded />
+              <div class="text-caption text-medium-emphasis mt-2">{{ t('overview.kpi.memorySub', { used: fmtMb(server.sysMemUsedMb), total: fmtMb(server.sysMemTotalMb) }) }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="12" md="4">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="d-flex align-center justify-space-between mb-2">
+                <span class="text-body-2 text-medium-emphasis">{{ t('overview.kpi.disk') }}</span>
+                <span class="text-subtitle-1 font-weight-medium">{{ fmtPercent(server.diskUsedPercent) }}</span>
+              </div>
+              <v-progress-linear :model-value="pctRatio(server.diskUsedPercent) * 100" color="secondary" height="6" rounded />
+              <div class="text-caption text-medium-emphasis mt-2">{{ t('overview.kpi.diskSub', { free: fmtMb(server.diskFreeMb), total: fmtMb(server.diskTotalMb) }) }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="12" md="4">
+          <v-card variant="flat" class="h-100">
+            <v-card-text>
+              <div class="d-flex align-center justify-space-between mb-2">
+                <span class="text-body-2 text-medium-emphasis">{{ t('overview.kpi.runtime') }}</span>
+                <span class="text-subtitle-1 font-weight-medium">{{ server.numCpu }} CPU</span>
+              </div>
+              <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.runtimeSub', { uptime: fmtUptime(overview.uptimeSeconds) }) }}</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
 
-      <div class="chart-grid">
-        <v-card class="surface-card">
-          <div class="card-head">
-            <h3 class="card-head__title">{{ t('overview.growth.title') }}</h3>
-            <div class="chart-summary">
-              <span class="chart-summary__main">{{ t('overview.growth.total', { days: users.growthDays, n: growthTotal }) }}</span>
-              <span class="chart-summary__sub">{{ t('overview.growth.today', { n: users.todayNew }) }}</span>
-            </div>
-          </div>
-          <div class="card-body">
-            <EmptyState v-if="growth.length === 0" icon="mdi-chart-bar" :title="t('overview.growth.empty')" />
-            <div v-else class="chart">
-              <div class="chart-bars">
+      <v-row dense class="mb-2">
+        <v-col cols="12" lg="6">
+          <v-card variant="flat" class="h-100">
+            <v-card-title class="d-flex flex-wrap align-center ga-2">
+              <span class="text-subtitle-1 font-weight-medium">{{ t('overview.growth.title') }}</span>
+              <v-spacer />
+              <span class="text-caption text-medium-emphasis">{{ t('overview.growth.total', { days: users.growthDays, n: growthTotal }) }}</span>
+              <v-chip size="x-small" variant="tonal" color="primary">{{ t('overview.growth.today', { n: users.todayNew }) }}</v-chip>
+            </v-card-title>
+            <v-card-text>
+              <v-empty-state v-if="growth.length === 0" class="py-8" icon="mdi-chart-bar" :title="t('overview.growth.empty')" />
+              <div v-else class="d-flex align-end ga-1 pa-2" style="height: 200px">
                 <div
                   v-for="(d, i) in growth"
                   :key="d.date"
-                  class="chart-col"
+                  class="flex-grow-1 d-flex flex-column align-center h-100"
                   :title="`${d.date}: ${d.count ?? 0}`"
                 >
-                  <div class="chart-col__num" :class="{ 'chart-col__num--zero': !(d.count ?? 0) }">
-                    {{ d.count ?? 0 }}
+                  <span class="text-caption text-medium-emphasis">{{ d.count ?? 0 }}</span>
+                  <div class="flex-grow-1 d-flex align-end w-100 px-1">
+                    <div class="w-100 bg-primary rounded-t" :style="{ height: Math.max(2, growthRatio(d.count) * 100) + '%' }" />
                   </div>
-                  <div class="chart-col__track">
-                    <div class="chart-col__bar chart-col__bar--primary" :style="{ transform: `scaleY(${growthRatio(d.count)})`, animationDelay: `${Math.min(i, 14) * 18}ms` }" />
-                  </div>
-                  <div class="chart-col__label">
-                    {{ showLabel(i, growth.length) ? shortDate(d.date) : '' }}
-                  </div>
+                  <span class="text-caption text-medium-emphasis">{{ showLabel(i, growth.length) ? shortDate(d.date) : '' }}</span>
                 </div>
               </div>
-            </div>
-          </div>
-        </v-card>
+            </v-card-text>
+          </v-card>
+        </v-col>
 
-        <v-card class="surface-card">
-          <div class="card-head">
-            <h3 class="card-head__title">{{ t('overview.attacks.title') }}</h3>
-            <div class="chart-summary">
-              <span class="chart-summary__main">{{ t('overview.attacks.totalBlocked', { n: attacks.blockedTotal }) }}</span>
-              <span class="chart-summary__sub">{{ t('overview.attacks.todayBlocked', { n: attacks.blockedToday }) }}</span>
-            </div>
-          </div>
-          <div class="card-body">
-            <div class="chart-legend">
-              <span class="legend-item"><i class="legend-dot legend-dot--error" />{{ t('overview.attacks.blocked') }}: {{ fmtNum(attacks.blockedTotal) }}</span>
-              <span class="legend-item"><i class="legend-dot legend-dot--warning" />{{ t('overview.attacks.banned') }}: {{ fmtNum(attacks.bansTotal) }}</span>
-              <span class="legend-item"><i class="legend-dot legend-dot--secondary" />{{ t('overview.attacks.honeypot') }}: {{ fmtNum(attacks.honeypotTotal) }}</span>
-            </div>
-            <EmptyState v-if="attackDaily.length === 0 || attackMax <= 1 && attacks.blockedTotal === 0 && attacks.honeypotTotal === 0 && attacks.bansTotal === 0" icon="mdi-shield-check-outline" :title="t('overview.attacks.empty')" />
-            <div v-else class="chart">
-              <div class="chart-bars">
+        <v-col cols="12" lg="6">
+          <v-card variant="flat" class="h-100">
+            <v-card-title class="d-flex flex-wrap align-center ga-2">
+              <span class="text-subtitle-1 font-weight-medium">{{ t('overview.attacks.title') }}</span>
+              <v-spacer />
+              <span class="text-caption text-medium-emphasis">{{ t('overview.attacks.totalBlocked', { n: attacks.blockedTotal }) }}</span>
+              <v-chip size="x-small" variant="tonal" color="primary">{{ t('overview.attacks.todayBlocked', { n: attacks.blockedToday }) }}</v-chip>
+            </v-card-title>
+            <v-card-text>
+              <div class="d-flex flex-wrap ga-2 mb-2">
+                <v-chip size="small" variant="tonal" color="error">{{ t('overview.attacks.blocked') }}: {{ fmtNum(attacks.blockedTotal) }}</v-chip>
+                <v-chip size="small" variant="tonal" color="warning">{{ t('overview.attacks.banned') }}: {{ fmtNum(attacks.bansTotal) }}</v-chip>
+                <v-chip size="small" variant="tonal" color="secondary">{{ t('overview.attacks.honeypot') }}: {{ fmtNum(attacks.honeypotTotal) }}</v-chip>
+              </div>
+              <v-empty-state
+                v-if="attackDaily.length === 0 || attackMax <= 1 && attacks.blockedTotal === 0 && attacks.honeypotTotal === 0 && attacks.bansTotal === 0"
+                class="py-8"
+                icon="mdi-shield-check-outline"
+                :title="t('overview.attacks.empty')"
+              />
+              <div v-else class="d-flex align-end ga-1 pa-2" style="height: 200px">
                 <div
                   v-for="(d, i) in attackDaily"
                   :key="d.date"
-                  class="chart-col"
+                  class="flex-grow-1 d-flex flex-column align-center h-100"
                   :title="`${d.date}: ${t('overview.attacks.blocked')} ${d.blocked ?? 0} · ${t('overview.attacks.banned')} ${d.banned ?? 0} · ${t('overview.attacks.honeypot')} ${d.honeypot ?? 0}`"
                 >
-                  <div class="chart-col__num" :class="{ 'chart-col__num--zero': attackTotal(d) === 0 }">
-                    {{ attackTotal(d) }}
+                  <span class="text-caption text-medium-emphasis">{{ attackTotal(d) }}</span>
+                  <div class="flex-grow-1 d-flex align-end justify-center ga-1 w-100 px-1">
+                    <div class="bg-error rounded-t" :style="{ width: '22%', height: Math.max(2, barRatio(d.blocked) * 100) + '%' }" />
+                    <div class="bg-warning rounded-t" :style="{ width: '22%', height: Math.max(2, barRatio(d.banned) * 100) + '%' }" />
+                    <div class="bg-secondary rounded-t" :style="{ width: '22%', height: Math.max(2, barRatio(d.honeypot) * 100) + '%' }" />
                   </div>
-                  <div class="chart-col__track chart-col__track--grouped">
-                    <div class="chart-col__group">
-                      <div class="chart-col__bar chart-col__bar--error" :style="{ transform: `scaleY(${barRatio(d.blocked)})`, animationDelay: `${Math.min(i, 14) * 18}ms` }" />
-                      <div class="chart-col__bar chart-col__bar--warning" :style="{ transform: `scaleY(${barRatio(d.banned)})`, animationDelay: `${Math.min(i, 14) * 18}ms` }" />
-                      <div class="chart-col__bar chart-col__bar--secondary" :style="{ transform: `scaleY(${barRatio(d.honeypot)})`, animationDelay: `${Math.min(i, 14) * 18}ms` }" />
-                    </div>
-                  </div>
-                  <div class="chart-col__label">
-                    {{ showLabel(i, attackDaily.length) ? shortDate(d.date) : '' }}
-                  </div>
+                  <span class="text-caption text-medium-emphasis">{{ showLabel(i, attackDaily.length) ? shortDate(d.date) : '' }}</span>
                 </div>
               </div>
-            </div>
-          </div>
-        </v-card>
-      </div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
 
-      <div class="split-grid">
-        <v-card class="surface-card">
-          <div class="card-head">
-            <h3 class="card-head__title">{{ t('overview.server.title') }}</h3>
-          </div>
-          <div class="card-body">
-            <div class="server-grid">
-              <div v-for="row in serverRows" :key="row.label" class="server-item">
-                <div class="server-item__label">{{ row.label }}</div>
-                <div class="server-item__value">{{ row.value }}</div>
-              </div>
-            </div>
-          </div>
-        </v-card>
+      <v-row dense class="mb-2">
+        <v-col cols="12" lg="6">
+          <v-card variant="flat" class="h-100">
+            <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('overview.server.title') }}</v-card-title>
+            <v-card-text>
+              <v-row dense>
+                <v-col v-for="row in serverRows" :key="row.label" cols="12" sm="6">
+                  <v-sheet color="surface-variant" rounded="lg" class="pa-3">
+                    <div class="text-caption text-medium-emphasis">{{ row.label }}</div>
+                    <div class="text-body-2 font-weight-medium">{{ row.value }}</div>
+                  </v-sheet>
+                </v-col>
+              </v-row>
+            </v-card-text>
+          </v-card>
+        </v-col>
 
-        <v-card class="surface-card">
-          <div class="card-head">
-            <h3 class="card-head__title">
+        <v-col cols="12" lg="6">
+          <v-card variant="flat" class="h-100">
+            <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
               {{ t('overview.recent.title') }}
-              <span class="count-badge">{{ recentAttacks.length }}</span>
-            </h3>
-          </div>
-          <div class="card-body">
-            <EmptyState v-if="recentAttacks.length === 0" icon="mdi-shield-check-outline" :title="t('overview.recent.empty')" />
-            <div v-else class="table-wrap">
-              <table class="admin-table admin-table--wide">
+              <v-chip size="x-small" variant="tonal" color="primary">{{ recentAttacks.length }}</v-chip>
+            </v-card-title>
+            <v-card-text>
+              <v-empty-state v-if="recentAttacks.length === 0" class="py-8" icon="mdi-shield-check-outline" :title="t('overview.recent.empty')" />
+              <v-table v-else hover density="comfortable" class="text-body-2">
                 <thead>
                   <tr>
                     <th>{{ t('overview.recent.col.time') }}</th>
@@ -377,521 +396,46 @@ function pctRatio (n: number | undefined | null): number {
                 </thead>
                 <tbody>
                   <tr v-for="(ev, i) in recentAttacks" :key="`${ev.ts}-${i}`">
-                    <td class="cell-nowrap mono" :data-label="t('overview.recent.col.time')">{{ formatTime(ev.ts) }}</td>
-                    <td class="cell-nowrap" :data-label="t('overview.recent.col.kind')">
-                      <span class="pill">
-                        {{ ev.kind === 'honeypot' ? t('overview.recent.honeypot') : t('overview.recent.firewall') }}
-                      </span>
+                    <td class="text-no-wrap">{{ formatTime(ev.ts) }}</td>
+                    <td class="text-no-wrap">
+                      <v-chip size="small" variant="tonal">{{ ev.kind === 'honeypot' ? t('overview.recent.honeypot') : t('overview.recent.firewall') }}</v-chip>
                     </td>
-                    <td class="cell-nowrap mono" :data-label="t('overview.recent.col.ip')">{{ ev.ip || t('common.dash') }}</td>
-                    <td class="cell-wrap break-all" :data-label="t('overview.recent.col.detail')">{{ ev.detail || t('common.dash') }}</td>
+                    <td class="text-no-wrap">{{ ev.ip || t('common.dash') }}</td>
+                    <td style="word-break: break-all">{{ ev.detail || t('common.dash') }}</td>
                   </tr>
                 </tbody>
-              </table>
-            </div>
-          </div>
-        </v-card>
-      </div>
+              </v-table>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
 
-      <v-card class="surface-card">
-        <div class="card-head">
-          <h3 class="card-head__title">
-            {{ t('overview.online.title') }}
-            <span class="count-badge">{{ online?.count ?? users.online }}</span>
-          </h3>
-        </div>
-        <div class="card-body">
-          <EmptyState v-if="onlineUsers.length === 0" icon="mdi-account-clock-outline" :title="t('overview.online.empty')" />
-          <div v-else class="online-list">
-            <div v-for="u in onlineUsers" :key="u.userId" class="online-item">
-              <span class="online-avatar">{{ (u.nickname || u.userId).slice(0, 1).toUpperCase() }}</span>
-              <div class="online-meta">
-                <div class="online-name">{{ u.nickname || u.userId }}</div>
-                <div class="online-id mono">{{ u.userId }}</div>
-              </div>
-              <div class="online-time">
-                <span class="online-time__label">{{ t('overview.online.lastActive') }}</span>
-                <span class="mono">{{ formatTime(u.lastActive) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+      <v-card variant="flat">
+        <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
+          {{ t('overview.online.title') }}
+          <v-chip size="x-small" variant="tonal" color="primary">{{ online?.count ?? users.online }}</v-chip>
+        </v-card-title>
+        <v-card-text>
+          <v-empty-state v-if="onlineUsers.length === 0" class="py-8" icon="mdi-account-clock-outline" :title="t('overview.online.empty')" />
+          <v-list v-else lines="two">
+            <v-list-item v-for="u in onlineUsers" :key="u.userId">
+              <template #prepend>
+                <v-avatar color="primary" variant="tonal">
+                  <span>{{ (u.nickname || u.userId).slice(0, 1).toUpperCase() }}</span>
+                </v-avatar>
+              </template>
+              <v-list-item-title>{{ u.nickname || u.userId }}</v-list-item-title>
+              <v-list-item-subtitle>{{ u.account || u.userId }}</v-list-item-subtitle>
+              <template #append>
+                <div class="text-right">
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.online.lastActive') }}</div>
+                  <div class="text-caption">{{ formatTime(u.lastActive) }}</div>
+                </div>
+              </template>
+            </v-list-item>
+          </v-list>
+        </v-card-text>
       </v-card>
     </template>
   </div>
 </template>
-
-<style scoped>
-@keyframes overview-rise {
-  from { opacity: 0; transform: translateY(8px); }
-}
-
-@keyframes overview-bar-grow {
-  from { transform: scaleY(0); }
-}
-
-@keyframes overview-meter-grow {
-  from { transform: scaleX(0); }
-}
-
-.overview-updated {
-  margin-top: -10px;
-  font-size: 0.74rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-  animation: overview-rise 300ms var(--admin-ease) both;
-}
-
-.kpi-panel {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 1px;
-  background: rgb(var(--v-theme-border));
-  border: 1px solid rgb(var(--v-theme-border));
-  border-radius: 8px;
-  overflow: hidden;
-  animation: overview-rise 360ms var(--admin-ease) 40ms both;
-}
-
-.kpi-card {
-  padding: 14px 16px;
-  background: rgb(var(--v-theme-surface));
-  min-width: 0;
-  transition: background-color 180ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .kpi-card:hover {
-    background: rgb(var(--v-theme-surface-light));
-  }
-}
-
-.kpi-label {
-  margin-bottom: 4px;
-  font-size: 0.75rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.kpi-value {
-  font-size: 1.4rem;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.kpi-sub {
-  margin-top: 2px;
-  font-size: 0.72rem;
-  line-height: 1.45;
-  color: rgb(var(--v-theme-on-surface-variant));
-  word-break: break-word;
-}
-
-.res-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid rgb(var(--v-theme-border));
-  border-radius: 8px;
-  background: rgb(var(--v-theme-surface));
-  overflow: hidden;
-  animation: overview-rise 360ms var(--admin-ease) 90ms both;
-}
-
-.res-card {
-  padding: 14px 16px;
-  border-left: 1px solid rgb(var(--v-theme-border));
-  min-width: 0;
-}
-
-.res-card:first-child {
-  border-left: 0;
-}
-
-.res-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.res-label {
-  font-size: 0.75rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.res-value {
-  font-size: 1rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.res-value--sm {
-  font-size: 0.78rem;
-  font-weight: 500;
-}
-
-.res-meter {
-  height: 4px;
-  margin: 8px 0 6px;
-  border-radius: 2px;
-  background: rgba(var(--v-theme-on-surface), 0.08);
-  overflow: hidden;
-}
-
-.res-meter__fill {
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  transform-origin: left center;
-  transition: transform 420ms var(--admin-ease);
-  animation: overview-meter-grow 480ms var(--admin-ease) backwards;
-}
-
-.res-meter__fill--primary { background: rgb(var(--v-theme-primary)); }
-.res-meter__fill--muted { background: rgb(var(--v-theme-on-surface-variant)); }
-
-.res-sub {
-  font-size: 0.72rem;
-  line-height: 1.5;
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-variant-numeric: tabular-nums;
-}
-
-.chart-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
-  gap: 16px;
-  animation: overview-rise 380ms var(--admin-ease) 130ms both;
-}
-
-.chart-summary {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  margin-left: auto;
-  text-align: right;
-}
-
-.chart-summary__main {
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
-.chart-summary__sub {
-  font-size: 0.72rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.chart {
-  width: 100%;
-}
-
-.chart-bars {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  min-width: 0;
-  height: 190px;
-}
-
-.chart-col {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.chart-col__num {
-  font-size: 0.64rem;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.chart-col__num--zero {
-  opacity: 0.35;
-}
-
-.chart-col__track {
-  position: relative;
-  flex: 1 1 auto;
-  width: 100%;
-  border-bottom: 1px solid rgba(var(--v-theme-border), 0.85);
-}
-
-.chart-col__bar {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  width: 100%;
-  max-width: 26px;
-  margin-inline: auto;
-  border-radius: 3px 3px 0 0;
-  transform-origin: center bottom;
-  transition: transform 420ms var(--admin-ease);
-  animation: overview-bar-grow 520ms var(--admin-ease) backwards;
-}
-
-.chart-col__group {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 1px;
-}
-
-.chart-col__track--grouped .chart-col__bar {
-  position: static;
-  flex: 0 0 33%;
-  width: 33%;
-  max-width: 8px;
-  height: 100%;
-  margin: 0;
-}
-
-.chart-col__bar--primary { background: rgba(var(--v-theme-primary), 0.82); }
-.chart-col__bar--error { background: rgb(var(--v-theme-error)); }
-.chart-col__bar--warning { background: rgb(var(--v-theme-warning)); }
-.chart-col__bar--secondary { background: rgb(var(--v-theme-secondary)); }
-
-.chart-col__label {
-  height: 14px;
-  font-size: 0.62rem;
-  line-height: 1;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-bottom: 12px;
-  font-size: 0.74rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.legend-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  display: inline-block;
-}
-
-.legend-dot--error { background: rgb(var(--v-theme-error)); }
-.legend-dot--warning { background: rgb(var(--v-theme-warning)); }
-.legend-dot--secondary { background: rgb(var(--v-theme-secondary)); }
-
-.split-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
-  gap: 16px;
-  align-items: start;
-  animation: overview-rise 380ms var(--admin-ease) 170ms both;
-}
-
-.page > .surface-card {
-  animation: overview-rise 380ms var(--admin-ease) 210ms both;
-}
-
-.server-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 20px;
-}
-
-.server-item {
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(var(--v-theme-border), 0.6);
-  min-width: 0;
-}
-
-.server-item:nth-last-child(-n+2) {
-  border-bottom: 0;
-}
-
-.server-item__label {
-  margin-bottom: 2px;
-  font-size: 0.72rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.server-item__value {
-  font-size: 0.84rem;
-  font-weight: 500;
-  line-height: 1.4;
-  word-break: break-word;
-  font-variant-numeric: tabular-nums;
-}
-
-.online-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.online-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid rgba(var(--v-theme-border), 0.6);
-  min-width: 0;
-}
-
-.online-item:first-child {
-  padding-top: 2px;
-}
-
-.online-item:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.online-avatar {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: rgb(var(--v-theme-on-surface-variant));
-  background: rgb(var(--v-theme-surface-variant));
-}
-
-.online-meta {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.online-name {
-  font-size: 0.86rem;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.online-id {
-  font-size: 0.7rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.online-time {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  font-size: 0.7rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.online-time__label {
-  opacity: 0.75;
-}
-
-@media (max-width: 1180px) {
-  .kpi-panel {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 960px) {
-  .split-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 768px) {
-  .res-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .res-card {
-    border-left: 0;
-    border-top: 1px solid rgb(var(--v-theme-border));
-  }
-
-  .res-card:first-child {
-    border-top: 0;
-  }
-}
-
-@media (max-width: 600px) {
-  .kpi-panel {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .kpi-card {
-    padding: 12px;
-  }
-
-  .kpi-label {
-    font-size: 0.72rem;
-    line-height: 1.3;
-  }
-
-  .kpi-value {
-    font-size: 1.2rem;
-  }
-
-  .kpi-sub {
-    font-size: 0.68rem;
-  }
-
-  .chart-grid,
-  .split-grid {
-    gap: 12px;
-  }
-
-  .chart-bars {
-    height: 150px;
-  }
-
-  .chart-col__num {
-    display: none;
-  }
-
-  .chart-col__label {
-    font-size: 0.56rem;
-  }
-
-  .server-grid {
-    column-gap: 14px;
-  }
-
-  .online-item {
-    flex-wrap: wrap;
-  }
-
-  .online-meta {
-    flex: 1 1 120px;
-  }
-
-  .online-time {
-    flex: 1 1 100%;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding-left: 38px;
-  }
-}
-</style>

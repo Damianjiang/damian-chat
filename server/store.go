@@ -82,7 +82,7 @@ type DataStore struct {
 }
 
 func NewDataStore() *DataStore {
-	wd, _ := os.Getwd()
+	wd := workingDir()
 	s := &DataStore{
 		Users:         map[string]*User{},
 		Contacts:      map[string][]*Contact{},
@@ -1025,6 +1025,9 @@ func (s *DataStore) GetMessageById(messageId string) *Message {
 
 func (s *DataStore) unreadTargets(conv *Conversation, m *Message) []string {
 	if conv.Kind == "system" {
+		if m.TargetUserId != "" {
+			return []string{m.TargetUserId}
+		}
 		out := make([]string, 0, len(s.Users))
 		for uid := range s.Users {
 			if uid != m.SenderId {
@@ -1093,6 +1096,9 @@ func (s *DataStore) UnreadFor(conversationId, userId string) int {
 	marked := conv.ReadMarks[userId]
 	n := 0
 	for _, m := range s.MessagesOf(conversationId) {
+		if m.TargetUserId != "" && m.TargetUserId != userId {
+			continue
+		}
 		if !m.Recalled && m.SenderId != userId && m.CreatedAt.After(marked.Time) {
 			n++
 		}
@@ -1266,18 +1272,89 @@ func (s *DataStore) AllConnectionIDs() []string {
 	return out
 }
 
+func (s *DataStore) userOnlineLocked(userId string) bool {
+	for id := range s.connByUser[userId] {
+		if _, ok := s.Connections[id]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *DataStore) IsUserOnline(userId string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.userOnlineLocked(userId)
+}
+
+// presenceAudienceLocked 返回可以看到目标在线状态的用户（互为联系人且双方均未拉黑）。
+func (s *DataStore) presenceAudienceLocked(userId string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(uid string) {
+		if uid == "" || uid == userId || seen[uid] {
+			return
+		}
+		if _, ok := s.Users[uid]; !ok {
+			return
+		}
+		if s.IsBlocked(userId, uid) || s.IsBlocked(uid, userId) {
+			return
+		}
+		seen[uid] = true
+		out = append(out, uid)
+	}
+	for _, c := range s.Contacts[userId] {
+		add(c.OtherUserId)
+	}
+	for uid, list := range s.Contacts {
+		if uid == userId {
+			continue
+		}
+		for _, c := range list {
+			if c.OtherUserId == userId {
+				add(uid)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// visibleOnlineLocked 仅在 viewer 与 target 为联系人、未互相拉黑且 target 允许展示在线状态时返回 true。
+func (s *DataStore) visibleOnlineLocked(viewer, target string) bool {
+	if viewer == target {
+		return s.userOnlineLocked(target)
+	}
+	if !s.IsContact(viewer, target) {
+		return false
+	}
+	if s.IsBlocked(viewer, target) || s.IsBlocked(target, viewer) {
+		return false
+	}
+	u, ok := s.Users[target]
+	if !ok || !privacyOn(u, "showOnline") {
+		return false
+	}
+	return s.userOnlineLocked(target)
+}
+
 func (s *DataStore) OnlineUsers() []OnlineUser {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	latest := map[string]Time{}
+	first := map[string]Time{}
 	for _, c := range s.Connections {
 		if prev, ok := latest[c.UserId]; !ok || c.LastActive.After(prev.Time) {
 			latest[c.UserId] = c.LastActive
 		}
+		if prev, ok := first[c.UserId]; !ok || c.ConnectedAt.Before(prev.Time) {
+			first[c.UserId] = c.ConnectedAt
+		}
 	}
 	out := make([]OnlineUser, 0, len(latest))
 	for uid, la := range latest {
-		out = append(out, OnlineUser{UserId: uid, LastActive: la})
+		out = append(out, OnlineUser{UserId: uid, LastActive: la, ConnectedAt: first[uid]})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastActive.After(out[j].LastActive.Time) })
 	return out

@@ -1,41 +1,36 @@
 <template>
-  <v-sheet class="wx-panes" flat>
-    <div class="wx-pane-bar wx-chat-bar">
+  <v-sheet class="bg-background d-flex flex-column h-100 overflow-hidden" flat>
+    <v-toolbar density="compact" flat border="b">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
-      <v-toolbar-title class="text-body-large font-weight-medium">{{ t('settings.personalize') }}</v-toolbar-title>
-    </div>
+      <v-toolbar-title class="text-subtitle-1 font-weight-medium">{{ t('settings.personalize') }}</v-toolbar-title>
+    </v-toolbar>
 
-    <div class="wx-personalize-bg flex-grow-1 overflow-y-auto wx-scroll pa-2">
-
-      <v-list bg-color="surface" class="wx-settings-group">
-        <v-subheader>{{ t('personalize.appearance') }}</v-subheader>
-
+    <div class="flex-grow-1 overflow-y-auto pa-3">
+      <v-list bg-color="surface" class="rounded-lg">
+        <v-list-subheader>{{ t('personalize.appearance') }}</v-list-subheader>
         <v-list-item>
           <v-list-item-title>{{ t('login.personalize.theme') }}</v-list-item-title>
-
-          <v-list-item-subtitle class="text-body-small">{{ t('personalize.theme.desc') }}</v-list-item-subtitle>
+          <v-list-item-subtitle class="text-body-2">{{ t('personalize.theme.desc') }}</v-list-item-subtitle>
           <template #append>
-            <div class="dm-theme-swatches">
-              <button
+            <div class="d-flex flex-wrap ga-2">
+              <v-btn
                 v-for="p in theme.presets"
                 :key="p.id"
-                class="dm-swatch"
-                :class="{ 'dm-swatch-active': p.id === theme.themeId }"
+                icon
+                size="small"
+                :variant="p.id === theme.themeId ? 'flat' : 'outlined'"
                 :style="{ background: p.primary }"
                 :title="t('theme.' + p.id)"
-                type="button"
                 @click="theme.setTheme(p.id)"
               />
             </div>
           </template>
         </v-list-item>
-
         <v-list-item>
           <v-list-item-title>{{ t('login.personalize.dark') }}</v-list-item-title>
           <template #append>
             <v-btn-toggle
               :model-value="theme.mode"
-              class="wx-mode-toggle"
               density="compact"
               mandatory
               @update:model-value="(v: any) => theme.setMode(v)"
@@ -46,121 +41,135 @@
             </v-btn-toggle>
           </template>
         </v-list-item>
-
         <v-list-item @click="openFontDialog">
           <v-list-item-title>{{ t('login.personalize.font') }}</v-list-item-title>
           <template #append>
-            <div class="d-flex align-center gap-1" @click.stop>
-              <span class="text-body-small text-medium-emphasis wx-font-cur">{{ fontLabels[fontLevel] }}</span>
+            <div class="d-flex align-center ga-1" @click.stop>
+              <span class="text-caption text-medium-emphasis">{{ fontLabels[fontLevel] }}</span>
               <v-btn icon="mdi-eye-outline" size="x-small" :title="t('personalize.fontPreview')" variant="text" @click="openFontDialog" />
             </div>
           </template>
         </v-list-item>
       </v-list>
 
-      <v-list bg-color="surface" class="wx-settings-group mt-2">
-        <v-subheader>{{ t('personalize.fx') }}</v-subheader>
+      <v-card variant="outlined" rounded="lg" class="mt-3">
+        <v-card-title class="text-subtitle-2 font-weight-medium">{{ t('personalize.glass') }}</v-card-title>
+        <v-card-text>
+          <v-switch
+            v-model="glass.enabled"
+            color="primary"
+            density="compact"
+            hide-details
+            :label="t('personalize.glass.enable')"
+          />
+          <div class="text-caption text-medium-emphasis mb-3">{{ t('personalize.glass.enableDesc') }}</div>
 
-        <v-list-item @click="openAlphaDialog">
-          <template #prepend><v-icon icon="mdi-opacity" /></template>
-          <v-list-item-title>{{ t('personalize.alpha') }}</v-list-item-title>
-          <v-list-item-subtitle>{{ t('personalize.alpha.desc') }}</v-list-item-subtitle>
-          <template #append>
-            <div class="d-flex align-center gap-1" @click.stop>
-              <span class="text-body-small text-medium-emphasis wx-font-cur">{{ alpha }}%</span>
-              <v-btn icon="mdi-tune-variant" size="x-small" :title="t('personalize.alpha.edit')" variant="text" @click="openAlphaDialog" />
-            </div>
-          </template>
-        </v-list-item>
+          <div class="d-flex align-center justify-space-between">
+            <span class="text-body-2">{{ t('personalize.glass.opacity') }}</span>
+            <span class="text-caption text-medium-emphasis">{{ glass.alpha }}%</span>
+          </div>
+          <v-slider
+            v-model="glass.alpha"
+            color="primary"
+            :disabled="!glass.enabled"
+            hide-details
+            :max="100"
+            :min="30"
+            :step="1"
+            class="mb-1"
+          />
+          <div class="text-caption text-medium-emphasis mb-3">{{ t('personalize.glass.opacityDesc') }}</div>
 
-        <v-list-item>
-          <template #prepend><v-icon icon="mdi-weather-windy" /></template>
-          <v-list-item-title>{{ t('personalize.motion') }}</v-list-item-title>
-          <v-list-item-subtitle>{{ t('personalize.motion.desc') }}</v-list-item-subtitle>
-          <template #append><v-switch v-model="motion" color="primary" density="compact" hide-details @update:model-value="toggleFx" /></template>
-        </v-list-item>
+          <div class="d-flex align-center justify-space-between">
+            <span class="text-body-2">{{ t('personalize.glass.blur') }}</span>
+            <span class="text-caption text-medium-emphasis">{{ glass.blur }}px</span>
+          </div>
+          <v-slider
+            v-model="glass.blur"
+            color="primary"
+            :disabled="!glass.enabled"
+            hide-details
+            :max="30"
+            :min="0"
+            :step="1"
+            class="mb-1"
+          />
+          <div class="text-caption text-medium-emphasis">{{ t('personalize.glass.blurDesc') }}</div>
+        </v-card-text>
+      </v-card>
 
-        <v-list-item>
-          <template #prepend><v-icon icon="mdi-water" /></template>
-          <v-list-item-title>{{ t('personalize.ripple') }}</v-list-item-title>
-          <v-list-item-subtitle>{{ t('personalize.ripple.desc') }}</v-list-item-subtitle>
-          <template #append><v-switch v-model="ripple" color="primary" density="compact" hide-details @update:model-value="toggleFx" /></template>
-        </v-list-item>
-      </v-list>
+      <v-card variant="outlined" rounded="lg" class="mt-3">
+        <v-card-title class="text-subtitle-2 font-weight-medium">{{ t('personalize.bg.title') }}</v-card-title>
+        <v-card-text>
+          <div class="text-caption text-medium-emphasis mb-3">{{ t('personalize.bg.desc') }}</div>
 
-      <div class="text-center text-body-small text-medium-emphasis py-6">
-        {{ t('personalize.localOnly') }}
-      </div>
+          <v-img
+            v-if="bgPreview"
+            :alt="t('personalize.bg.title')"
+            class="rounded-lg border mb-3"
+            cover
+            height="150"
+            :src="bgPreview"
+          />
+          <div v-else class="d-flex align-center justify-center rounded-lg border text-caption text-medium-emphasis mb-3" style="height: 96px">
+            {{ t('personalize.bg.none') }}
+          </div>
+
+          <div class="d-flex flex-wrap ga-2">
+            <v-btn
+              color="primary"
+              :loading="bgWorking"
+              prepend-icon="mdi-image-outline"
+              variant="tonal"
+              @click="pickBg"
+            >{{ bgHas ? t('personalize.bg.change') : t('personalize.bg.upload') }}</v-btn>
+            <v-btn
+              v-if="bgHas"
+              color="error"
+              :disabled="bgWorking"
+              prepend-icon="mdi-delete-outline"
+              variant="text"
+              @click="clearBg"
+            >{{ t('personalize.bg.remove') }}</v-btn>
+          </div>
+          <div class="text-caption text-medium-emphasis mt-2">{{ t('personalize.bg.localOnly') }}</div>
+        </v-card-text>
+      </v-card>
+
+      <div class="text-center text-caption text-medium-emphasis py-6">{{ t('personalize.localOnly') }}</div>
     </div>
 
-    <v-snackbar v-model="snack" color="success" :timeout="1800">{{ snackMsg }}</v-snackbar>
+    <input ref="bgInput" accept="image/*" class="d-none" type="file" @change="onBgPicked">
 
-    <v-dialog v-model="fontDialog" max-width="420">
+    <v-snackbar v-model="snack" :color="snackColor" :timeout="2200">{{ snackMsg }}</v-snackbar>
+
+    <v-dialog v-model="fontDialog" max-width="460">
       <v-card>
-        <v-card-title class="text-body-large">{{ t('login.personalize.font') }}</v-card-title>
-        <v-card-text class="d-flex gap-4">
-          <div class="wx-font-opt-col">
-            <button
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('login.personalize.font') }}</v-card-title>
+        <v-card-text>
+          <div class="d-flex flex-wrap ga-2 mb-4">
+            <v-btn
               v-for="(f, i) in fontLabels"
               :key="i"
-              class="wx-font-chip2"
-              :class="{ 'is-on': i === fontDraft }"
-              :type="'button'"
+              size="small"
+              :variant="i === fontDraft ? 'flat' : 'outlined'"
+              :color="i === fontDraft ? 'primary' : undefined"
               @click="previewFont(i)"
-            >{{ f }}</button>
+            >{{ f }}</v-btn>
           </div>
-          <div class="wx-font-preview">
+          <v-sheet color="surface-variant" rounded="lg" class="pa-3">
             <div class="text-caption text-medium-emphasis mb-1">{{ t('personalize.font.preview', { n: fontLabels[fontDraft]! }) }}</div>
             <div :style="{ fontSize: fontPreviewPx + 'px', lineHeight: 1.5 }">
               <p class="font-weight-medium mb-1">{{ t('personalize.font.sampleTitle') }}</p>
               <p>{{ t('personalize.font.sampleBody') }}</p>
               <p class="text-medium-emphasis">{{ t('personalize.font.sampleSecondary') }}</p>
             </div>
-          </div>
+          </v-sheet>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="fontDialog = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" @click="applyFontDraft">{{ t('personalize.apply') }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-dialog v-model="alphaDialog" max-width="360">
-      <v-card>
-        <v-card-title class="text-body-large">{{ t('personalize.alpha') }}</v-card-title>
-        <v-card-text>
-          <div class="text-body-small text-medium-emphasis mb-2">{{ t('personalize.alpha.hint') }}</div>
-          <div class="wx-alpha-preview">
-            <div class="text-caption text-medium-emphasis mb-1">{{ t('personalize.alpha.preview', { n: alphaDraft }) }}</div>
-            <div class="wx-alpha-preview-box">
-              <div
-                class="wx-alpha-preview-card"
-                :style="{ background: `rgba(255,255,255,${(alphaDraft / 100).toFixed(2)})` }"
-              >
-                <span>{{ t('personalize.alpha.topbar') }}</span>
-                <span>{{ t('personalize.alpha.card') }}</span>
-                <span>{{ t('personalize.alpha.panel') }}</span>
-              </div>
-            </div>
-          </div>
-          <div class="d-flex align-center gap-2 mt-3">
-            <v-icon color="medium-emphasis" icon="mdi-tune" size="20" />
-            <v-slider
-              v-model="alphaDraft"
-              class="wx-alpha-slider"
-              color="primary"
-              :max="100"
-              :min="50"
-              :step="1"
-            />
-            <span class="text-body-medium text-medium-emphasis" style="min-width: 40px">{{ alphaDraft }}%</span>
-          </div>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="alphaDialog = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" @click="applyAlphaDraft">{{ t('personalize.apply') }}</v-btn>
+          <v-btn color="primary" variant="flat" @click="applyFontDraft">{{ t('personalize.apply') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -168,11 +177,22 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref } from 'vue'
+  import { computed, onMounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { isPageMode } from '@/lib/device'
   import { t } from '@/lib/i18n'
-  import { getFx, getAlpha, saveFx, saveAlpha, getFontLevel, saveFontLevel, FONT_LABELS, FONT_SCALES } from '@/lib/personalize'
+  import {
+    FONT_LABELS,
+    FONT_SCALES,
+    ensureUserBgUrl,
+    getFontLevel,
+    getGlassSettings,
+    hasUserBg,
+    removeUserBg,
+    saveFontLevel,
+    saveGlassSettings,
+    setUserBg,
+  } from '@/lib/personalize'
   import { useThemeStore } from '@/stores/theme'
 
   const router = useRouter()
@@ -181,9 +201,15 @@
 
   const snack = ref(false)
   const snackMsg = ref('')
-  function toast (m: string) { snackMsg.value = m; snack.value = true }
+  const snackColor = ref<'success' | 'error'>('success')
+  function toast (m: string, err = false) { snackMsg.value = m; snackColor.value = err ? 'error' : 'success'; snack.value = true }
 
   function goBack () {
+    const state = window.history.state as { back?: unknown } | null
+    if (state && typeof state.back === 'string' && state.back) {
+      router.back()
+      return
+    }
     router.push({ name: 'settings' })
   }
 
@@ -193,7 +219,6 @@
 
   const fontDialog = ref(false)
   const fontDraft = ref(0)
-
   const fontPreviewPx = computed(() => (16 * (fontScales[fontDraft.value] ?? 1)).toFixed(1))
 
   function openFontDialog () {
@@ -212,143 +237,61 @@
     toast(t('personalize.font.saved', { n: fontLabels.value[fontDraft.value]! }))
   }
 
-  const motion = ref(true)
-  const ripple = ref(true)
-  const alpha = ref(100)
+  const glass = ref(getGlassSettings())
 
-  const alphaDialog = ref(false)
-  const alphaDraft = ref(100)
+  watch(glass, v => {
+    saveGlassSettings(v)
+  }, { deep: true })
 
-  function openAlphaDialog () {
-    alphaDraft.value = alpha.value
-    alphaDialog.value = true
+  const bgInput = ref<HTMLInputElement | null>(null)
+  const bgPreview = ref('')
+  const bgHas = ref(false)
+  const bgWorking = ref(false)
+
+  function pickBg () {
+    if (bgWorking.value) return
+    bgInput.value?.click()
   }
 
-  function applyAlphaDraft () {
-    const n = Math.min(100, Math.max(50, Math.round(alphaDraft.value)))
-    alpha.value = n
-    saveAlpha(n)
-    alphaDialog.value = false
-    toast(t('personalize.alpha.saved', { n }))
+  async function onBgPicked (e: Event) {
+    const input = e.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+    bgWorking.value = true
+    try {
+      const res = await setUserBg(file)
+      if (res.ok) {
+        bgHas.value = true
+        bgPreview.value = await ensureUserBgUrl()
+        toast(t('personalize.bg.saved'))
+      } else {
+        toast(res.error || t('personalize.bg.processFail'), true)
+      }
+    } finally {
+      bgWorking.value = false
+      input.value = ''
+    }
   }
 
-  function toggleFx () {
-    saveFx({ ripple: ripple.value, motion: motion.value })
+  async function clearBg () {
+    if (bgWorking.value) return
+    bgWorking.value = true
+    try {
+      await removeUserBg()
+      bgPreview.value = ''
+      bgHas.value = false
+      toast(t('personalize.bg.removed'))
+    } finally {
+      bgWorking.value = false
+    }
   }
 
-  onMounted(() => {
-
-    const fx = getFx()
-    motion.value = fx.motion
-    ripple.value = fx.ripple
-    alpha.value = getAlpha()
-
+  onMounted(async () => {
     fontLevel.value = getFontLevel()
+    glass.value = getGlassSettings()
+    try {
+      bgHas.value = await hasUserBg()
+      if (bgHas.value) bgPreview.value = await ensureUserBgUrl()
+    } catch {  }
   })
 </script>
-
-<style scoped>
-.wx-personalize-bg {
-  background: #ededed;
-}
-
-.v-theme--dark .wx-personalize-bg {
-  background: #121212;
-}
-
-.wx-settings-group {
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.wx-font-cur {
-  font-size: 12px;
-  min-width: 30px;
-  text-align: right;
-}
-
-.wx-font-opt-col {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.wx-font-chip2 {
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  text-align: center;
-  color: rgb(var(--v-theme-on-surface, 120 120 120));
-  background: rgb(var(--v-theme-wechat-divider, 229 229 229), 0.5);
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.wx-font-chip2.is-on {
-  color: rgb(var(--v-theme-on-primary, 255));
-  background: rgb(var(--v-theme-primary, 7 193 96));
-}
-.wx-font-preview {
-  flex: 1;
-  min-height: 128px;
-  padding: 12px;
-  border-radius: 10px;
-  background: rgb(var(--v-theme-wechat-divider, 229 229 229), 0.35);
-  overflow: hidden;
-}
-.wx-font-preview p {
-  margin: 0 0 6px;
-}
-
-.wx-alpha-preview {
-  min-height: 120px;
-  padding: 12px;
-  border-radius: 10px;
-  background:
-    linear-gradient(135deg, rgba(7,193,96,.5), rgba(25,118,210,.45)),
-    repeating-linear-gradient(45deg, #9fb0c0 0 8px, #cdd7e0 8px 16px);
-  overflow: hidden;
-}
-.wx-alpha-preview-card {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  padding: 14px;
-  border-radius: 10px;
-  color: #1f2933;
-  font-size: 13px;
-  background: rgb(255 255 255 / calc(var(--wx-alpha-draft, 1) * 1));
-}
-
-.wx-mode-toggle {
-
-  width: 210px;
-  justify-content: space-between;
-}
-.wx-mode-toggle :deep(.v-btn) {
-  flex: 1;
-  margin: 0 2px;
-  height: 30px;
-}
-
-.dm-theme-swatches {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.dm-swatch {
-  width: 20px;
-  height: 20px;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  cursor: pointer;
-  padding: 0;
-  transition: transform 0.12s ease;
-}
-.dm-swatch:hover {
-  transform: scale(1.12);
-}
-.dm-swatch-active {
-  border-color: rgb(var(--v-theme-on-surface));
-  transform: scale(1.12);
-}
-</style>

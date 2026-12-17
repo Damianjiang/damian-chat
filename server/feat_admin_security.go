@@ -1,9 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type adminSecurityUpdate struct {
@@ -22,6 +25,7 @@ type adminSecurityUpdate struct {
 	FwBanMinutes           *int
 	FloodMessagesPerMinute *int
 	RegisterMode           *string
+	BlockTempEmail         *bool
 	WxIdChangeCooldownDays *int
 	SmtpHost               *string
 	SmtpPort               *int
@@ -48,6 +52,7 @@ func (a *App) securityBody() map[string]any {
 		"fwBanMinutes":           s.FwBanMinutes,
 		"floodMessagesPerMinute": s.FloodMessagesPerMinute,
 		"registerMode":           s.RegisterMode,
+		"blockTempEmail":         s.BlockTempEmail,
 		"wxIdChangeCooldownDays": s.WxIdChangeCooldownDays,
 		"smtpHost":               s.SmtpHost,
 		"smtpPort":               s.SmtpPort,
@@ -127,6 +132,9 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 	if req.RegisterMode != nil && (*req.RegisterMode == "direct" || *req.RegisterMode == "email") {
 		s.RegisterMode = *req.RegisterMode
 	}
+	if req.BlockTempEmail != nil {
+		s.BlockTempEmail = *req.BlockTempEmail
+	}
 	if req.WxIdChangeCooldownDays != nil {
 		s.WxIdChangeCooldownDays = clampInt(*req.WxIdChangeCooldownDays, 0, 3650)
 	}
@@ -136,11 +144,12 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 	if req.SmtpPort != nil && *req.SmtpPort >= 1 && *req.SmtpPort <= 65535 {
 		s.SmtpPort = *req.SmtpPort
 	}
-	if req.SmtpUser != nil {
-		s.SmtpUser = strings.TrimSpace(*req.SmtpUser)
+	if req.SmtpPass != nil && len(*req.SmtpPass) > 256 {
+		fail(w, http.StatusBadRequest, "SMTP 授权码过长")
+		return
 	}
 	if req.SmtpPass != nil {
-		s.SmtpPass = *req.SmtpPass
+		s.SmtpPass = strings.TrimSpace(*req.SmtpPass)
 	}
 	if req.SmtpFrom != nil {
 		s.SmtpFrom = strings.TrimSpace(*req.SmtpFrom)
@@ -148,12 +157,113 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 	if req.SmtpSsl != nil {
 		s.SmtpSsl = *req.SmtpSsl
 	}
+	if req.SmtpUser != nil {
+		s.SmtpUser = strings.TrimSpace(*req.SmtpUser)
+		if s.SmtpUser != "" {
+			if len(s.SmtpUser) > 254 || !validEmail(s.SmtpUser) {
+				fail(w, http.StatusBadRequest, "请输入正确的 QQ 邮箱地址")
+				return
+			}
+			if isQQMailbox(s.SmtpUser) {
+				// QQ / Foxmail 邮箱固定走 smtp.qq.com:465 SSL，发件人必须是邮箱本身
+				s.SmtpHost = "smtp.qq.com"
+				s.SmtpPort = 465
+				s.SmtpSsl = true
+				s.SmtpFrom = s.SmtpUser
+			} else if strings.TrimSpace(s.SmtpHost) == "" {
+				fail(w, http.StatusBadRequest, "邮件服务目前仅支持 QQ 邮箱（@qq.com / @foxmail.com）")
+				return
+			}
+		} else {
+			s.SmtpHost = ""
+			s.SmtpFrom = ""
+		}
+	}
+	for _, v := range []string{s.SmtpHost, s.SmtpUser, s.SmtpPass, s.SmtpFrom} {
+		if strings.ContainsAny(v, "\r\n") {
+			fail(w, http.StatusBadRequest, "邮件配置包含非法字符")
+			return
+		}
+	}
 
-	s.Save()
+	if err := s.Save(); err != nil {
+		fail(w, http.StatusInternalServerError, "安全设置保存失败，请检查 Data/config 目录写入权限")
+		return
+	}
 	a.Log.Write("auth", map[string]any{
 		"ts":     Now(),
 		"result": "admin-security-updated",
 		"file":   filepath.Base(securityFilePath()),
 	})
 	ok(w, a.securityBody())
+}
+
+func friendlySMTPError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	lower := strings.ToLower(msg)
+	switch {
+	case strings.Contains(msg, "535") || strings.Contains(lower, "auth") || strings.Contains(lower, "password"):
+		return "QQ 邮箱授权码不正确，或对应邮箱尚未开启 SMTP 服务"
+	case strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
+		return "连接 SMTP 服务器超时，请检查服务器网络"
+	case strings.Contains(lower, "x509") || strings.Contains(lower, "tls") || strings.Contains(lower, "certificate"):
+		return "TLS/SSL 握手失败，请检查服务器时间或网络环境"
+	case strings.Contains(lower, "no such host") || strings.Contains(lower, "connection refused"):
+		return "无法连接 SMTP 服务器，请检查服务器网络"
+	default:
+		return msg
+	}
+}
+
+func (a *App) handleAdminTestEmail(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To string
+	}
+	_ = readJSON(r, &req)
+	sec := a.Sec
+	if _, ok := resolveSMTP(sec); !ok {
+		fail(w, http.StatusBadRequest, "请先填写并保存 QQ 邮箱地址和 SMTP 授权码")
+		return
+	}
+	to := normalizeEmail(req.To)
+	if to == "" {
+		to = normalizeEmail(sec.SmtpUser)
+	}
+	if len(to) > 254 || !validEmail(to) {
+		fail(w, http.StatusBadRequest, "请输入正确的测试收件邮箱")
+		return
+	}
+	if isDisposableEmail(to) {
+		fail(w, http.StatusBadRequest, "不支持向临时邮箱发送测试邮件")
+		return
+	}
+	key := clientIP(r)
+	if acc := currentAdmin(r); acc != nil && acc.Username != "" {
+		key = acc.Username
+	}
+	var retry int
+	if a.ActionRL.IsOverLimit("admin-test-email", key, 5, 10*time.Minute, &retry) {
+		w.Header().Set("Retry-After", strconv.Itoa(retry))
+		fail(w, http.StatusTooManyRequests, fmt.Sprintf("测试邮件发送过于频繁，请 %d 秒后再试", retry))
+		return
+	}
+	if err := sendTestSMTP(sec, to); err != nil {
+		a.Log.Write("auth", map[string]any{
+			"ts":     Now(),
+			"result": "admin-test-email-fail",
+			"to":     to,
+			"error":  err.Error(),
+		})
+		fail(w, http.StatusBadGateway, "测试邮件发送失败："+friendlySMTPError(err))
+		return
+	}
+	a.Log.Write("auth", map[string]any{
+		"ts":     Now(),
+		"result": "admin-test-email-sent",
+		"to":     to,
+	})
+	ok(w, map[string]any{"ok": true, "to": to})
 }

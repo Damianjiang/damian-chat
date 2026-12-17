@@ -23,6 +23,7 @@ func registerAdminRoutes(mux *http.ServeMux, a *App) {
 
 	mux.HandleFunc("GET /api/admin/security", a.adminPerm("security", a.handleAdminSecurityGet))
 	mux.HandleFunc("PUT /api/admin/security", a.adminPerm("security", a.handleAdminSecurityPut))
+	mux.HandleFunc("POST /api/admin/security/test-email", a.adminPerm("security", a.handleAdminTestEmail))
 
 	mux.HandleFunc("GET /api/admin/limits", a.adminPerm("limits", a.handleAdminLimitsGet))
 	mux.HandleFunc("PUT /api/admin/limits", a.adminPerm("limits", a.handleAdminLimitsPut))
@@ -46,6 +47,8 @@ func registerAdminRoutes(mux *http.ServeMux, a *App) {
 	mux.HandleFunc("GET /api/admin/honeypot", a.adminPerm("honeypot", a.handleAdminHoneypotGet))
 	mux.HandleFunc("PUT /api/admin/honeypot", a.adminPerm("honeypot", a.handleAdminHoneypotPut))
 
+	mux.HandleFunc("GET /api/admin/welcome-notice", a.adminPerm("notices", a.handleAdminWelcomeNoticeGet))
+	mux.HandleFunc("PUT /api/admin/welcome-notice", a.adminPerm("notices", a.handleAdminWelcomeNoticeSave))
 	mux.HandleFunc("GET /api/admin/notices", a.adminPerm("notices", a.handleAdminNoticesList))
 	mux.HandleFunc("POST /api/admin/notices", a.adminPerm("notices", a.handleAdminNoticeCreate))
 	mux.HandleFunc("PUT /api/admin/notices/{id}", a.adminPerm("notices", a.handleAdminNoticeUpdate))

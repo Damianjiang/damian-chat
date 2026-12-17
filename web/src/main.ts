@@ -9,6 +9,8 @@ import { installHooks, mark as logMark } from '@/lib/clientlog'
 import '@/stores/language'
 import 'unfonts.css'
 import '@/styles/wechat.scss'
+import '@/styles/personalize.css'
+import '@/styles/motion.css'
 
 installHooks()
 
@@ -16,35 +18,18 @@ try {
   const app = createApp(App)
   registerPlugins(app)
 
-  // 主题 + 低端设备自适应：两个小模块并行取（串行动态 import 在高 RTT 手机上多一跳瀑布）。都在挂载前写入 <html> 属性，避免首屏闪烁（主题变量 / .wx-low-perf 关磨砂与动效）。
-  const [themeMod, perfMod] = await Promise.all([
-    import('@/lib/theme').catch(() => null),
-    import('@/lib/perf').catch(() => null),
-  ])
   try {
-    const { currentPreset, getThemeId, resolveDark } = themeMod!
-    const p = currentPreset()
-    const root = document.documentElement
-    root.style.setProperty('--dm-primary', p.primary)
-    root.style.setProperty('--dm-secondary', p.secondary)
-    root.style.setProperty('--dm-accent', p.accent)
-    root.style.setProperty('--dm-tint', p.surfaceTint)
-    root.dataset.dmTheme = getThemeId()
-    root.dataset.dmMode = resolveDark() ? 'dark' : 'light'
+    const perfMod = await import('@/lib/perf').catch(() => null)
+    perfMod?.applyPerf()
   } catch {  }
 
   try {
-    perfMod?.applyPerf()
+    const personalizeMod = await import('@/lib/personalize')
+    personalizeMod.initPersonalize()
   } catch {  }
 
   app.mount('#app')
   logMark('Vue 已挂载')
-
-  // 个性化（特效开关 / 组件半透明 / 用户壁纸）：读 localStorage + IndexedDB 壁纸并即时应用，不刷新也能生效；失败静默降级为默认外观。
-  try {
-    const { initPersonalize } = await import('@/lib/personalize')
-    initPersonalize()
-  } catch {  }
 
   // Vue 挂载成功：隐藏资源加载动画；若当前离线（但靠 UI 缓存才进来），提示网络不可用
   const w = window as unknown as Record<string, ((...a: unknown[]) => void) | undefined>

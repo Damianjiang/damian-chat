@@ -1,6 +1,6 @@
 <template>
-  <v-sheet class="wx-panes" flat>
-    <div class="wx-pane-header pa-2 d-flex align-center ga-1">
+  <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
+    <v-sheet flat class="flex-shrink-0 border-b bg-surface pa-2 d-flex align-center ga-1">
 
       <v-btn icon="mdi-arrow-left" variant="text" @click="goBack" />
       <v-text-field
@@ -13,16 +13,16 @@
         variant="solo"
         @keyup.enter="doSearch"
       />
-    </div>
+    </v-sheet>
 
-    <div class="flex-grow-1 overflow-y-auto wx-scroll">
+    <div class="flex-grow-1 overflow-y-auto overflow-y-auto">
 
       <template v-if="searched">
-        <v-subheader class="pa-2">{{ t('search.contacts') }}</v-subheader>
+        <v-list-subheader class="pa-2">{{ t('search.contacts') }}</v-list-subheader>
         <search-result-list :items="localContacts" @select="onSelectContact" />
-        <v-subheader class="pa-2">{{ t('search.sessions') }}</v-subheader>
+        <v-list-subheader class="pa-2">{{ t('search.sessions') }}</v-list-subheader>
         <search-result-list :items="localConvs" @select="onSelectConv" />
-        <v-subheader class="pa-2">{{ t('nav.moments') }}</v-subheader>
+        <v-list-subheader class="pa-2">{{ t('nav.moments') }}</v-list-subheader>
         <search-result-list :items="localMoments" @select="onSelectMoment" />
       </template>
 

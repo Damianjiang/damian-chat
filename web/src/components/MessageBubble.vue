@@ -29,7 +29,10 @@
       class="wx-avatar-zone"
       @click="onAvatarClick"
     >
-      <v-avatar class="wx-bubble-avatar" :color="avatarColor(message.senderId)" :size="display.lgAndUp.value ? 44 : 40">
+      <v-avatar v-if="isSystemSender" class="wx-bubble-avatar wx-sys-bubble-avatar" :size="display.lgAndUp.value ? 44 : 40">
+        <v-icon color="white" icon="mdi-bullhorn" :size="display.lgAndUp.value ? 23 : 21" />
+      </v-avatar>
+      <v-avatar v-else class="wx-bubble-avatar" :color="avatarColor(message.senderId)" :size="display.lgAndUp.value ? 44 : 40">
         <img v-if="avatarSrc" :alt="senderName" :src="avatarSrc">
         <span v-else>{{ (senderName || '?').slice(0, 1) }}</span>
       </v-avatar>
@@ -112,17 +115,17 @@
         :class="[isMe ? '' : 'wx-file-card--other', mediaFile ? 'is-clickable' : '', dlProgress ? 'is-downloading' : '', expired ? 'is-expired' : '']"
         @click="onFileClick"
       >
-        <v-icon :color="expired ? 'error' : 'primary'" :icon="mediaIcon" size="34" />
+        <v-icon class="wx-file-icon" :color="expired ? 'error' : 'primary'" :icon="mediaIcon" size="32" />
 
-        <div class="d-flex flex-column" :class="{ 'flex-grow-1': true }">
-          <span class="text-body-medium text-truncate" style="max-width: 200px">{{ message.fileName }}</span>
+        <div class="wx-file-info">
+          <span class="wx-file-name text-body-medium">{{ message.fileName }}</span>
           <span v-if="expired" class="text-body-small wx-file-expired">{{ t('msg.file.expired') }}</span>
-          <span v-else class="text-body-small text-medium-emphasis">
+          <span v-else class="wx-file-meta text-body-small text-medium-emphasis">
             {{ dlProgress ? (dlProgress.done && dlProgress.speed == null ? t('msg.dl.cached') : `${dlSpeedText} · ${dlPercentText}`) : fmt(message.fileSize) }}
           </span>
         </div>
 
-        <template v-if="!expired">
+        <div v-if="!expired" class="wx-file-actions">
           <v-btn
             v-if="mediaFile"
             :icon="previewIcon"
@@ -132,7 +135,7 @@
             @click.stop="$emit('preview', message)"
           />
           <v-btn icon="mdi-download" size="small" variant="text" :disabled="!!dlProgress" :title="t('msg.menu.download')" @click.stop="download" />
-        </template>
+        </div>
 
         <v-progress-linear
           v-if="dlProgress && !expired"
@@ -233,7 +236,7 @@
 </template>
 
 <script setup lang="ts">
-  import type { Message } from '@/types'
+  import { SYSTEM_CONV_ID, type Message } from '@/types'
   import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
   import { useDisplay } from 'vuetify'
   import { api } from '@/lib/api'
@@ -285,6 +288,7 @@
   let pressTimer: ReturnType<typeof setTimeout> | null = null
 
   const isMe = computed(() => props.message.senderId === props.meId)
+  const isSystemSender = computed(() => props.message.senderId === 'system' || props.message.conversationId === SYSTEM_CONV_ID)
 
   const canQuote = computed(() =>
     !props.message.recalled
@@ -497,14 +501,14 @@
       clearTimeout(pressTimer)
       pressTimer = null
     }
-    // 已在菜单里（Android 长按会先由 timer 开菜单、再补一个 contextmenu 事件）：不能再次置 true —— 否则关闭后残留状态会让下一次长按"看起来没反应"
+    // 菜单已打开时不重复触发
     if (menuOpen.value) return
     lastPoint.value = { x: e.clientX, y: e.clientY }
     menuOpen.value = true
   }
 
   function onDown (e: PointerEvent) {
-    // 上一次菜单没关干净（点遮罩时序异常 / 手势被系统打断）→ 先强制复位，否则 menuOpen 一直是 true，后续长按把 true 赋成 true 不触发更新，菜单再也出不来。
+    // 复位可能残留的菜单状态，确保下一次长按能重新打开
     if (menuOpen.value) menuOpen.value = false
     if (pressTimer) {
       clearTimeout(pressTimer)
@@ -776,6 +780,10 @@
   border-radius: 4px;
 }
 
+.wx-sys-bubble-avatar {
+  background: linear-gradient(135deg, #ff9d3c, #f25c05) !important;
+}
+
 .wx-avatar-zone {
   flex: 0 0 auto;
   cursor: pointer;
@@ -968,10 +976,62 @@
 }
 
 .wx-file-card {
-
-  min-width: min(220px, 80%);
+  width: 260px;
+  min-width: 0;
   max-width: 100%;
+  height: 64px;
+  padding: 10px 8px 10px 12px;
+  gap: 8px;
+  overflow: hidden;
   position: relative;
+  box-sizing: border-box;
+  align-items: center;
+}
+
+.wx-file-icon {
+  flex: 0 0 auto;
+}
+
+.wx-file-info {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+}
+
+.wx-file-name,
+.wx-file-meta {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wx-file-name {
+  line-height: 1.35;
+}
+
+.wx-file-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0;
+  height: 100%;
+}
+
+.wx-file-actions :deep(.v-btn) {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  margin: 0;
 }
 
 .wx-file-card .wx-dl-progress {

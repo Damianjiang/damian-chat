@@ -40,16 +40,27 @@
 
     <v-dialog v-model="search" max-width="420" scrollable>
       <v-card>
-        <v-text-field
-          v-model="kw"
-          autofocus
-          clearable
-          hide-details
-          :placeholder="t('sess.search.ph')"
-          prepend-inner-icon="mdi-magnify"
-          variant="solo"
-          @keydown.esc="closeSearch"
-        />
+        <div class="d-flex align-center ga-1 px-2 pt-2">
+          <v-text-field
+            v-model="kw"
+            autofocus
+            class="flex-grow-1"
+            clearable
+            hide-details
+            :placeholder="t('sess.search.ph')"
+            prepend-inner-icon="mdi-magnify"
+            variant="solo"
+            @keydown.esc="closeSearch"
+          />
+          <v-btn
+            icon="mdi-close"
+            size="small"
+            variant="text"
+            :aria-label="t('common.close')"
+            :title="t('common.close')"
+            @click="closeSearch"
+          />
+        </div>
 
         <div class="wx-search-body">
           <search-result-list :items="searchResults" @select="onSearchPick" />

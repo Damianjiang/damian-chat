@@ -11,8 +11,6 @@ import {
   type Limits,
 } from '../api'
 import { showToast, toastError } from '../toast'
-import PageHeader from '../components/PageHeader.vue'
-import SaveBar from '../components/SaveBar.vue'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -127,147 +125,85 @@ onMounted(() => { void load() })
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('limits.title')">
-      <template #actions>
-        <v-btn
-          variant="text"
-          :loading="loading"
-          @click="load"
-        >
-          {{ t('common.refresh') }}
-        </v-btn>
-        </template>
-    </PageHeader>
-
-    <div v-if="!booted" class="boot-block">
-      <v-progress-circular indeterminate color="primary" size="32" width="3" />
-      <span>{{ t('common.loading') }}</span>
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('limits.title') }}</h1>
+      <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
     </div>
 
+    <v-sheet v-if="!booted" color="transparent" class="d-flex flex-column align-center justify-center ga-3 py-12">
+      <v-progress-circular indeterminate color="primary" size="32" width="3" />
+      <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
+    </v-sheet>
+
     <template v-else>
-      <v-card class="surface-card">
-        <div class="card-head">
-          <h3 class="card-head__title">{{ t('limits.group.limits') }}</h3>
-        </div>
-        <div class="card-body">
-          <div class="field-grid">
-            <v-text-field
-              v-model.number="form.maxFileMb"
-              :label="t('limits.maxFileMb')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.maxAvatarMb"
-              :label="t('limits.maxAvatarMb')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.uploadSpeedMb"
-              :label="t('limits.uploadSpeedMb')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.downloadSpeedMb"
-              :label="t('limits.downloadSpeedMb')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.keepDays"
-              :label="t('limits.keepDays')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.maxGroupMembers"
-              :label="t('limits.maxGroupMembers')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.maxGroupAdmins"
-              :label="t('limits.maxGroupAdmins')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.maxSelectOnCreate"
-              :label="t('limits.maxSelectOnCreate')"
-              type="number"
-              min="0"
-            />
-          </div>
-        </div>
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('limits.group.limits') }}</v-card-title>
+        <v-card-text>
+          <v-row dense>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.maxFileMb" :label="t('limits.maxFileMb')" type="number" min="0" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.maxAvatarMb" :label="t('limits.maxAvatarMb')" type="number" min="0" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.uploadSpeedMb" :label="t('limits.uploadSpeedMb')" type="number" min="0" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.downloadSpeedMb" :label="t('limits.downloadSpeedMb')" type="number" min="0" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.keepDays" :label="t('limits.keepDays')" type="number" min="0" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.maxGroupMembers" :label="t('limits.maxGroupMembers')" type="number" min="0" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.maxGroupAdmins" :label="t('limits.maxGroupAdmins')" type="number" min="0" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field v-model.number="form.maxSelectOnCreate" :label="t('limits.maxSelectOnCreate')" type="number" min="0" />
+            </v-col>
+          </v-row>
+        </v-card-text>
       </v-card>
 
-      <v-card class="surface-card">
-        <div class="card-head">
-          <h3 class="card-head__title">{{ t('limits.group.cleanup') }}</h3>
-        </div>
-        <div class="card-body">
-          <v-alert type="warning" variant="tonal" border="start" class="admin-banner">
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('limits.group.cleanup') }}</v-card-title>
+        <v-card-text>
+          <v-alert type="warning" variant="tonal" density="compact" class="mb-4">
             {{ t('limits.cleanupAlert') }}
           </v-alert>
-          <div class="cleanup-actions">
-            <v-btn
-              variant="tonal"
-              color="warning"
-              @click="askCleanup('files')"
-            >
-              {{ t('limits.cleanupFiles') }}
-            </v-btn>
-            <v-btn
-              variant="tonal"
-              color="warning"
-              @click="askCleanup('data')"
-            >
-              {{ t('limits.cleanupData') }}
-            </v-btn>
+          <div class="d-flex flex-wrap ga-2">
+            <v-btn variant="tonal" color="warning" @click="askCleanup('files')">{{ t('limits.cleanupFiles') }}</v-btn>
+            <v-btn variant="tonal" color="warning" @click="askCleanup('data')">{{ t('limits.cleanupData') }}</v-btn>
           </div>
-        </div>
+        </v-card-text>
       </v-card>
 
-      <SaveBar
-        :dirty="dirty"
-        :saving="saving"
-        :disabled="!booted || loading"
-        @save="save"
-        @discard="discard"
-      />
+      <v-sheet color="surface-variant" rounded="lg" class="d-flex flex-wrap align-center ga-3 pa-3">
+        <v-chip :color="dirty ? 'warning' : undefined" :variant="dirty ? 'tonal' : 'text'" size="small">
+          {{ dirty ? t('common.saveBar.dirty') : t('common.saveBar.clean') }}
+        </v-chip>
+        <v-spacer />
+        <v-btn v-if="dirty" variant="text" :disabled="saving" @click="discard">{{ t('common.saveBar.discard') }}</v-btn>
+        <v-btn color="primary" variant="flat" :loading="saving" :disabled="!booted || loading || (!dirty && !saving)" @click="save">
+          {{ saving ? t('common.saveBar.saving') : t('common.saveBar.save') }}
+        </v-btn>
+      </v-sheet>
     </template>
 
-    <v-dialog v-model="confirmOpen" max-width="480px" class="admin-dialog">
+    <v-dialog v-model="confirmOpen" max-width="480">
       <v-card>
-        <v-card-title>{{ t('limits.confirm.title') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('limits.confirm.title') }}</v-card-title>
         <v-card-text>{{ confirmMessage }}</v-card-text>
         <v-card-actions>
-          <v-btn variant="text" :disabled="cleanupBusy" @click="confirmOpen = false">
-            {{ t('common.cancel') }}
-          </v-btn>
-          <v-btn color="warning" :loading="cleanupBusy" @click="submitCleanup">
-            {{ t('limits.confirm.submit') }}
-          </v-btn>
+          <v-btn variant="text" :disabled="cleanupBusy" @click="confirmOpen = false">{{ t('common.cancel') }}</v-btn>
+          <v-spacer />
+          <v-btn color="warning" variant="flat" :loading="cleanupBusy" @click="submitCleanup">{{ t('limits.confirm.submit') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
   </div>
 </template>
-
-<style scoped>
-.cleanup-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-@media (max-width: 600px) {
-  .cleanup-actions .v-btn {
-    flex: 1 1 100%;
-  }
-}
-</style>

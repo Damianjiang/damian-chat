@@ -327,6 +327,7 @@ func (h *Hub) serveChat(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 
 	h.sendPresenceToRelated(userID, true)
+	h.sendPresenceSnapshotToConnection(userID, connID)
 
 	go h.writeLoop(hc)
 	h.readLoop(hc, brw.Reader)
@@ -582,15 +583,49 @@ func (h *Hub) handleSendTyping(hc *hubConn, args []json.RawMessage) {
 func (h *Hub) sendPresenceToRelated(userID string, online bool) {
 	s := h.app.Store
 	s.Lock()
-	related := s.RelatedUserIds(userID)
+	audience := s.presenceAudienceLocked(userID)
+	u := s.Users[userID]
+	visible := online && u != nil && privacyOn(u, "showOnline")
 	s.Unlock()
 
 	var targets []string
-	for _, uid := range related {
+	for _, uid := range audience {
 		targets = append(targets, s.ConnectionsOf(uid)...)
 	}
 	if len(targets) > 0 {
-		h.SendToConnections(targets, "Presence", userID, online)
+		h.SendToConnections(targets, "Presence", userID, visible)
+	}
+}
+
+func (h *Hub) sendPresenceSnapshotToConnection(userID, connID string) {
+	s := h.app.Store
+	s.Lock()
+	audience := s.presenceAudienceLocked(userID)
+	snap := make(map[string]bool, len(audience))
+	for _, uid := range audience {
+		u := s.Users[uid]
+		snap[uid] = u != nil && privacyOn(u, "showOnline") && s.userOnlineLocked(uid)
+	}
+	s.Unlock()
+	h.SendToConnections([]string{connID}, "PresenceSnapshot", snap)
+}
+
+// BroadcastPresence 在用户连接状态或“展示在线状态”隐私开关变化后，向可见联系人广播最新状态。
+func (h *Hub) BroadcastPresence(userID string) {
+	if h == nil || userID == "" {
+		return
+	}
+	h.sendPresenceToRelated(userID, h.app.Store.IsUserOnline(userID))
+}
+
+// SendPresenceToUser 用于拉黑/解除好友后，精确纠正对端的在线状态，避免残留绿色在线标识。
+func (h *Hub) SendPresenceToUser(recipientID, subjectID string, online bool) {
+	if h == nil || recipientID == "" || subjectID == "" {
+		return
+	}
+	conns := h.app.Store.ConnectionsOf(recipientID)
+	if len(conns) > 0 {
+		h.SendToConnections(conns, "Presence", subjectID, online)
 	}
 }
 

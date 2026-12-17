@@ -1,18 +1,18 @@
 <template>
-  <v-sheet class="wx-panes" flat>
-    <div class="wx-pane-bar wx-chat-bar">
+  <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
+    <v-toolbar density="compact" flat border="b">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
       <v-toolbar-title class="text-body-large font-weight-medium">{{ t('settings.blocked') }}</v-toolbar-title>
-    </div>
+    </v-toolbar>
 
-    <div class="wx-blocked-bg flex-grow-1 overflow-y-auto wx-scroll pa-2">
+    <div class="flex-grow-1 overflow-y-auto overflow-y-auto pa-2">
       <div class="text-body-small text-medium-emphasis px-1 pb-1">
         {{ t('settings.blocked.hint') }}
       </div>
 
-      <v-list bg-color="surface" class="wx-settings-group">
+      <v-list bg-color="surface" >
         <template v-if="blockedUsers.length > 0">
-          <v-list-item v-for="b in blockedUsers" :key="b.id" class="wx-blocked-item">
+          <v-list-item v-for="b in blockedUsers" :key="b.id" >
             <template #prepend>
               <v-avatar color="secondary" :size="40">
                 <span>{{ (b.user?.nickname ?? '?').slice(0, 1) }}</span>
@@ -20,7 +20,7 @@
             </template>
 
             <template #title>
-              <div class="d-flex align-center gap-2">
+              <div class="d-flex align-center ga-2">
                 <span class="text-body-medium text-truncate" style="min-width: 0">{{ b.user?.nickname }}</span>
                 <span v-if="b.user?.wxId || b.user?.phone" class="text-body-small text-medium-emphasis text-truncate flex-shrink-0">{{ b.user?.wxId || b.user?.phone }}</span>
               </div>
@@ -30,7 +30,7 @@
             </template>
 
             <template #append>
-              <div class="d-flex align-center flex-wrap gap-1">
+              <div class="d-flex align-center flex-wrap ga-1">
                 <v-btn size="x-small" variant="flat" :loading="busy[b.id] === 'unblock'" @click="unblockUser(b)">{{ t('settings.blocked.unblock') }}</v-btn>
                 <v-btn v-if="b.isFriend" color="error" size="x-small" variant="text" :loading="busy[b.id] === 'delete'" @click="deleteFriend(b)">{{ t('settings.blocked.deleteFriend') }}</v-btn>
               </div>
@@ -81,6 +81,11 @@
   const snackOkMsg = ref('')
 
   function goBack () {
+    const state = window.history.state as { back?: unknown } | null
+    if (state && typeof state.back === 'string' && state.back) {
+      router.back()
+      return
+    }
     router.push({ name: 'settings' })
   }
 
@@ -144,26 +149,3 @@
 
   onMounted(loadBlocked)
 </script>
-
-<style scoped>
-.wx-chat-bar {
-  border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
-}
-
-.wx-blocked-bg {
-  background: #ededed;
-}
-
-.v-theme--dark .wx-blocked-bg {
-  background: #121212;
-}
-
-.wx-settings-group {
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.wx-blocked-item {
-  min-height: 64px;
-}
-</style>

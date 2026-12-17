@@ -105,12 +105,16 @@ type fwDeny struct {
 }
 
 type firewallState struct {
-	mu          sync.Mutex
-	hits        map[string]fwHit
-	concurrent  map[string]int
-	deny        map[string]fwDeny
-	bannedUntil map[string]time.Time
-	lastActive  map[string]time.Time
+	mu               sync.Mutex
+	hits             map[string]fwHit
+	concurrent       map[string]int
+	netHits          map[string]fwHit
+	netConcurrent    map[string]int
+	deny             map[string]fwDeny
+	bannedUntil      map[string]time.Time
+	lastActive       map[string]time.Time
+	globalHit        fwHit
+	globalConcurrent int
 
 	blockedTotal int64
 	banTotal     int64
@@ -208,25 +212,73 @@ func (c *fwCounter) Unwrap() http.ResponseWriter {
 
 func mwTrafficFirewall(app *App, next http.Handler) http.Handler {
 	st := &firewallState{
-		hits:         map[string]fwHit{},
-		concurrent:   map[string]int{},
-		deny:         map[string]fwDeny{},
-		bannedUntil:  map[string]time.Time{},
-		lastActive:   map[string]time.Time{},
-		dailyBlocked: map[string]int{},
-		dailyBanned:  map[string]int{},
+		hits:          map[string]fwHit{},
+		concurrent:    map[string]int{},
+		netHits:       map[string]fwHit{},
+		netConcurrent: map[string]int{},
+		deny:          map[string]fwDeny{},
+		bannedUntil:   map[string]time.Time{},
+		lastActive:    map[string]time.Time{},
+		dailyBlocked:  map[string]int{},
+		dailyBanned:   map[string]int{},
 	}
 	app.FW = st
+	envGlobalRPM := envInt("WX_GLOBAL_RPM", 0)
+	envGlobalConc := envInt("WX_GLOBAL_MAX_CONCURRENT", 0)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := fwIPKey(r)
+		subnet := ""
+		if key != "" {
+			subnet = ipSubnetKey(key)
+		}
+		now := time.Now().UTC()
+
+		globalRPM := envGlobalRPM
+		if globalRPM < 100 {
+			globalRPM = max(12000, app.Sec.FwRequestsPerMinute*12)
+		}
+		globalConc := envGlobalConc
+		if globalConc < 16 {
+			globalConc = max(4096, app.Sec.FwMaxConcurrent*64)
+		}
+
+		st.mu.Lock()
+		if key != "" {
+			st.lastActive[key] = now
+		}
+		if st.globalHit.WindowStart.IsZero() || now.Sub(st.globalHit.WindowStart) >= time.Minute {
+			st.globalHit = fwHit{Reqs: 1, WindowStart: now}
+		} else {
+			st.globalHit.Reqs++
+		}
+		st.globalConcurrent++
+		overGlobalRate := st.globalHit.Reqs > globalRPM
+		overGlobalConc := st.globalConcurrent > globalConc
+		if overGlobalRate || overGlobalConc {
+			st.globalConcurrent = max(0, st.globalConcurrent-1)
+			st.countBlockedLocked(now)
+			retry := int(math.Ceil(st.globalHit.WindowStart.Add(time.Minute).Sub(now).Seconds()))
+			st.mu.Unlock()
+			reason := "global-rate-limit"
+			if overGlobalConc {
+				reason = "global-max-concurrent"
+				retry = 2
+			}
+			fwReject(w, app, retry, reason, "global")
+			st.cleanup(now)
+			return
+		}
+		defer func() {
+			st.mu.Lock()
+			st.globalConcurrent = max(0, st.globalConcurrent-1)
+			st.mu.Unlock()
+		}()
+
 		if key == "" {
+			st.mu.Unlock()
 			next.ServeHTTP(w, r)
 			return
 		}
-
-		now := time.Now().UTC()
-		st.mu.Lock()
-		st.lastActive[key] = now
 
 		if until, ok := st.bannedUntil[key]; ok {
 			if now.Before(until) {
@@ -239,8 +291,23 @@ func mwTrafficFirewall(app *App, next http.Handler) http.Handler {
 			}
 			delete(st.bannedUntil, key)
 		}
+		nKey := ""
+		if subnet != "" {
+			nKey = "net:" + subnet
+			if until, ok := st.bannedUntil[nKey]; ok {
+				if now.Before(until) {
+					st.countBlockedLocked(now)
+					st.mu.Unlock()
+					retry := int(math.Ceil(until.Sub(now).Seconds()))
+					fwReject(w, app, retry, "subnet-banned", key)
+					st.cleanup(now)
+					return
+				}
+				delete(st.bannedUntil, nKey)
+			}
+		}
 
-		if honeyFW.isBanned(key, now) {
+		if honeyFW.isBanned(key, now) || (nKey != "" && honeyFW.isBanned(nKey, now)) {
 			st.countBlockedLocked(now)
 			st.mu.Unlock()
 			fwReject(w, app, 60, "honey-banned", key)
@@ -251,6 +318,9 @@ func mwTrafficFirewall(app *App, next http.Handler) http.Handler {
 		st.concurrent[key]++
 		conc := st.concurrent[key]
 		overConcurrent := conc > max(2, app.Sec.FwMaxConcurrent)
+		if nKey != "" {
+			st.netConcurrent[subnet]++
+		}
 
 		h, ok := st.hits[key]
 		if !ok || now.Sub(h.WindowStart) >= time.Minute {
@@ -263,36 +333,89 @@ func mwTrafficFirewall(app *App, next http.Handler) http.Handler {
 		overBandwidth := h.Bytes > max(1<<20, app.Sec.FwBytesPerMinute)
 		retry := int(math.Ceil(h.WindowStart.Add(time.Minute).Sub(now).Seconds()))
 
-		if overConcurrent || overRate || overBandwidth {
+		overNetRate, overNetBandwidth, overNetConc := false, false, false
+		if nKey != "" {
+			nh, nok := st.netHits[subnet]
+			if !nok || now.Sub(nh.WindowStart) >= time.Minute {
+				nh = fwHit{Reqs: 1, WindowStart: now}
+			} else {
+				nh.Reqs++
+			}
+			st.netHits[subnet] = nh
+			overNetRate = nh.Reqs > max(300, app.Sec.FwRequestsPerMinute*3)
+			overNetBandwidth = nh.Bytes > max(4<<20, app.Sec.FwBytesPerMinute*4)
+			overNetConc = st.netConcurrent[subnet] > max(8, app.Sec.FwMaxConcurrent*3)
+			if nr := int(math.Ceil(nh.WindowStart.Add(time.Minute).Sub(now).Seconds())); nr > retry {
+				retry = nr
+			}
+		}
+
+		if overConcurrent || overRate || overBandwidth || overNetRate || overNetBandwidth || overNetConc {
 			st.concurrent[key] = max(0, st.concurrent[key]-1)
+			if nKey != "" {
+				st.netConcurrent[subnet] = max(0, st.netConcurrent[subnet]-1)
+			}
 			st.countBlockedLocked(now)
 			reason := "rate-limit"
-			if overConcurrent {
+			switch {
+			case overConcurrent:
 				reason = "max-concurrent"
-			} else if overBandwidth {
+			case overBandwidth:
 				reason = "bandwidth"
+			case overNetConc:
+				reason = "subnet-max-concurrent"
+			case overNetRate || overNetBandwidth:
+				reason = "subnet-rate-limit"
 			}
 
-			d, ok := st.deny[key]
-			if !ok || now.Sub(d.WindowStart) >= time.Minute {
-				d = fwDeny{Count: 1, WindowStart: now}
-			} else {
-				d.Count++
-			}
-			st.deny[key] = d
-			if d.Count >= max(1, app.Sec.FwBanThreshold) {
-				banEnd := now.Add(time.Duration(max(1, app.Sec.FwBanMinutes)) * time.Minute)
-				if old, ok := st.bannedUntil[key]; !ok || old.Before(banEnd) {
-					st.bannedUntil[key] = banEnd
+			if overConcurrent || overRate || overBandwidth {
+				d, ok := st.deny[key]
+				if !ok || now.Sub(d.WindowStart) >= time.Minute {
+					d = fwDeny{Count: 1, WindowStart: now}
+				} else {
+					d.Count++
 				}
-				st.countBannedLocked(now)
-				delete(st.deny, key)
-				app.Log.Write("firewall", map[string]any{
-					"ts":      Now(),
-					"ip":      key,
-					"reason":  "auto-ban",
-					"minutes": app.Sec.FwBanMinutes,
-				})
+				st.deny[key] = d
+				if d.Count >= max(1, app.Sec.FwBanThreshold) {
+					banEnd := now.Add(time.Duration(max(1, app.Sec.FwBanMinutes)) * time.Minute)
+					if old, ok := st.bannedUntil[key]; !ok || old.Before(banEnd) {
+						st.bannedUntil[key] = banEnd
+					}
+					st.countBannedLocked(now)
+					delete(st.deny, key)
+					app.Log.Write("firewall", map[string]any{
+						"ts":      Now(),
+						"ip":      key,
+						"reason":  "auto-ban",
+						"minutes": app.Sec.FwBanMinutes,
+					})
+				}
+			}
+
+			if nKey != "" && (overNetRate || overNetBandwidth || overNetConc) {
+				nd, ok := st.deny[nKey]
+				if !ok || now.Sub(nd.WindowStart) >= time.Minute {
+					nd = fwDeny{Count: 1, WindowStart: now}
+				} else {
+					nd.Count++
+				}
+				st.deny[nKey] = nd
+				if nd.Count >= max(2, app.Sec.FwBanThreshold*2) {
+					banMin := max(1, app.Sec.FwBanMinutes/2)
+					banEnd := now.Add(time.Duration(banMin) * time.Minute)
+					if old, ok := st.bannedUntil[nKey]; !ok || old.Before(banEnd) {
+						st.bannedUntil[nKey] = banEnd
+					}
+					st.countBannedLocked(now)
+					delete(st.deny, nKey)
+					app.Log.Write("firewall", map[string]any{
+						"ts":      Now(),
+						"ip":      key,
+						"subnet":  subnet,
+						"reason":  "subnet-ban",
+						"minutes": banMin,
+					})
+				}
 			}
 			st.mu.Unlock()
 			fwReject(w, app, retry, reason, key)
@@ -314,13 +437,36 @@ func mwTrafficFirewall(app *App, next http.Handler) http.Handler {
 					h.Bytes += bytesOut
 				}
 				st.hits[key] = h
+				if subnet != "" {
+					nh, nok := st.netHits[subnet]
+					if !nok || now.Sub(nh.WindowStart) >= time.Minute {
+						nh = fwHit{Reqs: 0, Bytes: bytesOut, WindowStart: now}
+					} else {
+						nh.Bytes += bytesOut
+					}
+					st.netHits[subnet] = nh
+				}
 			}
 			st.concurrent[key] = max(0, st.concurrent[key]-1)
+			if subnet != "" {
+				st.netConcurrent[subnet] = max(0, st.netConcurrent[subnet]-1)
+			}
 			st.mu.Unlock()
 			st.cleanup(now)
 		}()
 		next.ServeHTTP(counter, r)
 	})
+}
+
+func ipSubnetKey(ipStr string) string {
+	ip := net.ParseIP(ipStr)
+	if ip == nil {
+		return ""
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return "v4:" + v4.Mask(net.CIDRMask(24, 32)).String() + "/24"
+	}
+	return "v6:" + ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 func fwIPKey(r *http.Request) string {
@@ -399,6 +545,16 @@ func (st *firewallState) cleanup(now time.Time) {
 		}
 		if la, ok := st.lastActive[k]; ok && now.Sub(la) > stale {
 			delete(st.concurrent, k)
+		}
+	}
+	for k, v := range st.netHits {
+		if now.Sub(v.WindowStart) > stale {
+			delete(st.netHits, k)
+		}
+	}
+	for k, v := range st.netConcurrent {
+		if v <= 0 {
+			delete(st.netConcurrent, k)
 		}
 	}
 	for k, v := range st.deny {
@@ -608,12 +764,13 @@ func replayReject(w http.ResponseWriter, msg string) {
 
 type authRateState struct {
 	mu        sync.Mutex
-	hits      map[string]rlEntry
+	ipHits    map[string]rlEntry
+	netHits   map[string]rlEntry
 	lastClean int64
 }
 
 func mwAuthRateLimit(app *App, next http.Handler) http.Handler {
-	st := &authRateState{hits: map[string]rlEntry{}}
+	st := &authRateState{ipHits: map[string]rlEntry{}, netHits: map[string]rlEntry{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if !pathHasPrefix(p, "/api/auth") {
@@ -628,25 +785,36 @@ func mwAuthRateLimit(app *App, next http.Handler) http.Handler {
 		ip := clientIP(r)
 		limit := max(5, app.Sec.AuthPerMinute)
 		now := time.Now().UTC()
+		subnet := ipSubnetKey(ip)
 
 		st.mu.Lock()
-		e, ok := st.hits[ip]
-		if !ok || now.Sub(e.WindowStart) >= time.Minute {
-			e = rlEntry{Count: 1, WindowStart: now}
-		} else {
-			e.Count++
+		e := apiBump(st.ipHits, ip, now)
+		over := e.Count > limit
+		retry := int(math.Ceil(e.WindowStart.Add(time.Minute).Sub(now).Seconds()))
+		if subnet != "" {
+			ne := apiBump(st.netHits, subnet, now)
+			if ne.Count > max(30, limit*3) {
+				over = true
+			}
+			if nr := int(math.Ceil(ne.WindowStart.Add(time.Minute).Sub(now).Seconds())); nr > retry {
+				retry = nr
+			}
 		}
-		st.hits[ip] = e
-		if len(st.hits) > 5000 && now.Unix()-st.lastClean >= 30 {
-			st.lastClean = now.Unix()
-			for k, v := range st.hits {
-				if now.Sub(v.WindowStart) > 5*time.Minute {
-					delete(st.hits, k)
+		if len(st.ipHits) > 5000 || len(st.netHits) > 5000 {
+			if now.Unix()-st.lastClean >= 30 {
+				st.lastClean = now.Unix()
+				for k, v := range st.ipHits {
+					if now.Sub(v.WindowStart) > 5*time.Minute {
+						delete(st.ipHits, k)
+					}
+				}
+				for k, v := range st.netHits {
+					if now.Sub(v.WindowStart) > 5*time.Minute {
+						delete(st.netHits, k)
+					}
 				}
 			}
 		}
-		over := e.Count > limit
-		retry := int(math.Ceil(e.WindowStart.Add(time.Minute).Sub(now).Seconds()))
 		st.mu.Unlock()
 
 		if over {
@@ -665,6 +833,7 @@ type apiRateState struct {
 	mu        sync.Mutex
 	ipHits    map[string]rlEntry
 	userHits  map[string]rlEntry
+	netHits   map[string]rlEntry
 	lastClean int64
 }
 
@@ -672,6 +841,7 @@ func mwApiRateLimit(app *App, next http.Handler) http.Handler {
 	st := &apiRateState{
 		ipHits:   map[string]rlEntry{},
 		userHits: map[string]rlEntry{},
+		netHits:  map[string]rlEntry{},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -691,6 +861,11 @@ func mwApiRateLimit(app *App, next http.Handler) http.Handler {
 		if sub != "" {
 			userEntry = apiBump(st.userHits, "u:"+sub, now)
 		}
+		subnet := ipSubnetKey(ip)
+		var netEntry rlEntry
+		if subnet != "" {
+			netEntry = apiBump(st.netHits, subnet, now)
+		}
 
 		blockedIp, retryIp := apiOverLimit(ipEntry, max(10, app.Sec.ApiPerMinute), now)
 		blockedUser := false
@@ -698,8 +873,13 @@ func mwApiRateLimit(app *App, next http.Handler) http.Handler {
 		if sub != "" {
 			blockedUser, retryUser = apiOverLimit(userEntry, max(10, app.Sec.ApiPerMinute), now)
 		}
+		blockedNet := false
+		retryNet := 0
+		if subnet != "" {
+			blockedNet, retryNet = apiOverLimit(netEntry, max(60, app.Sec.ApiPerMinute*3), now)
+		}
 
-		if (len(st.ipHits) > 5000 || len(st.userHits) > 5000) && now.Unix()-st.lastClean >= 30 {
+		if (len(st.ipHits) > 5000 || len(st.userHits) > 5000 || len(st.netHits) > 5000) && now.Unix()-st.lastClean >= 30 {
 			st.lastClean = now.Unix()
 			for k, v := range st.ipHits {
 				if now.Sub(v.WindowStart) > 5*time.Minute {
@@ -711,13 +891,21 @@ func mwApiRateLimit(app *App, next http.Handler) http.Handler {
 					delete(st.userHits, k)
 				}
 			}
+			for k, v := range st.netHits {
+				if now.Sub(v.WindowStart) > 5*time.Minute {
+					delete(st.netHits, k)
+				}
+			}
 		}
 		st.mu.Unlock()
 
-		if blockedIp || blockedUser {
+		if blockedIp || blockedUser || blockedNet {
 			retry := retryIp
 			if retryUser > retry {
 				retry = retryUser
+			}
+			if retryNet > retry {
+				retry = retryNet
 			}
 			if retry < 1 {
 				retry = 1
@@ -849,6 +1037,92 @@ func isHighFrequencyPath(p string) bool {
 	return false
 }
 
+var blockedBotUA = []string{
+	"curl/", "wget/", "python-requests", "python-urllib", "aiohttp", "httpx/", "go-http-client",
+	"java/", "okhttp", "apache-httpclient", "scrapy", "postmanruntime", "insomnia",
+	"headlesschrome", "phantomjs", "selenium", "puppeteer", "playwright", "webdriver",
+	"libwww-perl", "nmap", "masscan", "sqlmap", "nikto", "zgrab", "nuclei", "nessus",
+	"axios/", "node-fetch", "undici", "got (", "http.rb", "ruby", "perl",
+}
+
+func looksLikeScriptUA(ua string) bool {
+	lower := strings.ToLower(strings.TrimSpace(ua))
+	for _, tok := range blockedBotUA {
+		if strings.Contains(lower, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func mwScriptGuard(app *App, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if p == "/health" || p == "/api/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if app != nil && app.Honey != nil && app.Honey.MatchLure(p) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if len(r.URL.Path) > 2048 || len(r.URL.RawQuery) > 8192 {
+			fail(w, http.StatusRequestURITooLong, "请求地址过长")
+			return
+		}
+		ua := strings.TrimSpace(r.UserAgent())
+		if ua == "" || len(ua) > 512 || looksLikeScriptUA(ua) {
+			w.Header().Set("Retry-After", "30")
+			fail(w, http.StatusForbidden, "仅允许浏览器访问")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type adminRateState struct {
+	mu        sync.Mutex
+	hits      map[string]rlEntry
+	lastClean int64
+}
+
+func mwAdminRateLimit(next http.Handler) http.Handler {
+	st := &adminRateState{hits: map[string]rlEntry{}}
+	limit := envInt("WX_ADMIN_RPM", 600)
+	if limit < 60 {
+		limit = 60
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := clientIP(r)
+		if ip == "" {
+			ip = "local"
+		}
+		now := time.Now().UTC()
+		st.mu.Lock()
+		e := apiBump(st.hits, ip, now)
+		over := e.Count > limit
+		retry := int(math.Ceil(e.WindowStart.Add(time.Minute).Sub(now).Seconds()))
+		if len(st.hits) > 500 && now.Unix()-st.lastClean >= 30 {
+			st.lastClean = now.Unix()
+			for k, v := range st.hits {
+				if now.Sub(v.WindowStart) > 5*time.Minute {
+					delete(st.hits, k)
+				}
+			}
+		}
+		st.mu.Unlock()
+		if over {
+			if retry < 1 {
+				retry = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(retry))
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "管理端请求过于频繁，请稍后再试"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func mwHoneypot(app *App, next http.Handler) http.Handler {
 	h := app.Honey
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -865,6 +1139,9 @@ func mwHoneypot(app *App, next http.Handler) http.Handler {
 
 		// 蜜罐命中计入防火墙累计（达阈值自动封禁，避免"只回假响应不记罚"被平凡绕过）。
 		honeyFW.recordHoneyHit(ip, app.Sec)
+		if sk := ipSubnetKey(ip); sk != "" {
+			honeyFW.recordHoneyHit("net:"+sk, app.Sec)
+		}
 
 		// tarpit 拖延：服务内部按 IP 自维护「首击快、逐次 +2~6s、封顶 MaxDelaySec」。并发槽已满时跳过睡眠，快速回假响应，不占连接（防 tarpit 被当成 DoS 放大器）。
 		delayMs := h.TarpitDelay(ip, false)

@@ -9,7 +9,6 @@ import { LOCALES, locale, setLocale, t, type Locale } from './i18n'
 import { bindVuetifyTheme, setThemeMode, themeMode, type ThemeMode } from './theme'
 import { showToast, toast, toastError } from './toast'
 
-import BrandMark from './components/BrandMark.vue'
 import LoginView from './components/LoginView.vue'
 
 interface MenuItem {
@@ -80,6 +79,21 @@ const rail = ref(false)
 
 const activeComponent = computed(() => loadedPanes.value[renderedKey.value] as Component)
 const renderedReady = computed(() => Boolean(loadedPanes.value[renderedKey.value]))
+// 与 Vuetify 官方内置过渡组件相同的类名与 Material 曲线
+const paneTransition = ref<'fade-transition' | 'slide-x-transition' | 'slide-x-reverse-transition'>('fade-transition')
+
+function setPaneTransition (fromKey: string, toKey: string): void {
+  if (fromKey === toKey) return
+  const fromIndex = visibleMenus.value.findIndex(m => m.key === fromKey)
+  const toIndex = visibleMenus.value.findIndex(m => m.key === toKey)
+  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) {
+    paneTransition.value = 'fade-transition'
+  } else if (toIndex > fromIndex) {
+    paneTransition.value = 'slide-x-reverse-transition'
+  } else {
+    paneTransition.value = 'slide-x-transition'
+  }
+}
 
 const panePromises: Record<string, Promise<Component>> = {}
 let switchToken = 0
@@ -110,6 +124,7 @@ async function showPane (key: string): Promise<void> {
   const token = ++switchToken
   if (loadedPanes.value[key]) {
     paneLoading.value = false
+    setPaneTransition(renderedKey.value, key)
     renderedKey.value = key
     return
   }
@@ -117,6 +132,7 @@ async function showPane (key: string): Promise<void> {
   try {
     await ensurePaneLoaded(key)
     if (token !== switchToken) return
+    setPaneTransition(renderedKey.value, key)
     renderedKey.value = key
     paneLoading.value = false
   } catch {
@@ -244,26 +260,21 @@ void bootAuth()
 </script>
 
 <template>
-
   <v-app>
     <LoginView v-if="adminAuth.state !== 'authed'" />
 
     <template v-else>
-    <v-app-bar flat :height="56" class="admin-bar" :elevation="0">
-      <v-app-bar-nav-icon :aria-label="t('shell.toggleNav')" :title="t('shell.toggleNav')" @click="toggleNav" />
+      <v-app-bar flat color="surface">
+        <v-app-bar-nav-icon :aria-label="t('shell.toggleNav')" :title="t('shell.toggleNav')" @click="toggleNav" />
+        <v-app-bar-title>
+          <div class="d-flex align-center ga-2">
+            <v-icon color="primary" icon="mdi-chat-processing-outline" size="24" />
+            <span class="text-subtitle-1 font-weight-medium">{{ t('shell.title') }}</span>
+          </div>
+        </v-app-bar-title>
+        <v-spacer />
 
-      <div class="brand">
-        <div class="brand-logo">
-          <BrandMark :size="24" />
-        </div>
-        <div class="brand-text">
-          <div class="brand-title">{{ t('shell.title') }}</div>
-        </div>
-      </div>
-
-      <div class="bar-actions">
-
-        <v-menu location="bottom end" offset="6">
+        <v-menu location="bottom end">
           <template #activator="{ props }">
             <v-btn
               v-bind="props"
@@ -276,276 +287,200 @@ void bootAuth()
               <v-icon :icon="currentThemeIcon" size="20" />
             </v-btn>
           </template>
-          <v-list density="comfortable" min-width="170" rounded="lg" class="admin-menu">
+          <v-list density="comfortable" min-width="170">
             <v-list-item
               v-for="opt in themeOptions"
               :key="opt.value"
               :active="themeMode === opt.value"
               :prepend-icon="opt.icon"
               :title="t(opt.titleKey)"
-              color="primary"
-              rounded="lg"
+              active-color="primary"
               @click="onPickTheme(opt.value)"
             />
           </v-list>
         </v-menu>
 
-        <v-menu location="bottom end" offset="6">
+        <v-menu location="bottom end">
           <template #activator="{ props }">
             <v-btn
               v-bind="props"
               variant="text"
               size="small"
-              class="lang-btn"
               :aria-label="t('shell.lang.menu')"
               :title="t('shell.lang.menu')"
             >
               <v-icon icon="mdi-translate" size="20" />
-              <span class="lang-btn__label d-none d-sm-inline">{{ currentLangShort }}</span>
+              <span class="text-caption ml-1 d-none d-sm-inline">{{ currentLangShort }}</span>
             </v-btn>
           </template>
-          <v-list density="comfortable" min-width="180" rounded="lg" class="admin-menu">
+          <v-list density="comfortable" min-width="180">
             <v-list-item
               v-for="loc in LOCALES"
               :key="loc.value"
               :active="locale === loc.value"
               :title="loc.label"
               :prepend-icon="locale === loc.value ? 'mdi-check-circle' : 'mdi-circle-outline'"
-              color="primary"
-              rounded="lg"
+              active-color="primary"
               @click="onPickLocale(loc.value)"
             />
           </v-list>
         </v-menu>
 
-        <v-menu v-if="account" location="bottom end" offset="6">
+        <v-menu v-if="account" location="bottom end">
           <template #activator="{ props }">
-            <button
+            <v-btn
               v-bind="props"
-              type="button"
-              class="account-btn"
+              variant="text"
+              class="text-none px-2"
               :aria-label="t('shell.account.menu')"
               :title="accountName"
             >
-              <span class="account-avatar">{{ accountInitial }}</span>
-              <span class="account-name d-none d-sm-inline">{{ accountName }}</span>
-            </button>
+              <v-avatar size="30" color="primary" variant="tonal">
+                <span class="text-caption font-weight-medium">{{ accountInitial }}</span>
+              </v-avatar>
+              <span class="text-body-2 ml-2 d-none d-sm-inline">{{ accountName }}</span>
+            </v-btn>
           </template>
-          <v-list density="comfortable" min-width="230" rounded="lg" class="admin-menu">
-            <div class="account-pop">
-              <div class="account-pop__name">{{ accountName }}</div>
-              <div class="account-pop__sub">
-                <span>{{ t('common.userMenu.signedIn') }}: {{ account.username }}</span>
-                <span>· {{ roleLabel }}</span>
-              </div>
-            </div>
-            <v-divider class="mb-1" />
+          <v-list density="comfortable" min-width="230">
+            <v-list-item>
+              <v-list-item-title class="font-weight-medium">{{ accountName }}</v-list-item-title>
+              <v-list-item-subtitle>
+                {{ t('common.userMenu.signedIn') }}: {{ account.username }} · {{ roleLabel }}
+              </v-list-item-subtitle>
+            </v-list-item>
+            <v-divider class="my-1" />
             <v-list-item
               prepend-icon="mdi-key-variant"
               :title="t('shell.account.password')"
-              color="primary"
-              rounded="lg"
+              active-color="primary"
               @click="openPasswordDialog"
             />
             <v-list-item
               prepend-icon="mdi-logout-variant"
               :title="t('shell.account.logout')"
-              color="error"
-              rounded="lg"
+              base-color="error"
               @click="doLogout"
             />
           </v-list>
         </v-menu>
-      </div>
-    </v-app-bar>
+      </v-app-bar>
 
-    <Transition name="admin-progress">
-      <div v-if="paneLoading" class="pane-progress" aria-hidden="true">
-        <span class="pane-progress__bar" />
-      </div>
-    </Transition>
+      <v-navigation-drawer
+        v-model="drawerOpen"
+        :temporary="mobile"
+        :permanent="!mobile"
+        :rail="!mobile && rail"
+        :width="232"
+        :rail-width="72"
+      >
+        <v-list nav density="comfortable">
+          <template v-for="group in menuGroups" :key="group.key">
+            <v-list-subheader v-if="!rail || mobile">{{ t(group.titleKey) }}</v-list-subheader>
+            <v-list-item
+              v-for="m in group.items"
+              :key="m.key"
+              :active="current === m.key"
+              :prepend-icon="m.icon"
+              :aria-label="t(m.titleKey)"
+              active-color="primary"
+              rounded="lg"
+              @pointerenter="prefetchPane(m.key)"
+              @focus="prefetchPane(m.key)"
+              @click="onSelect(m.key)"
+            >
+              <template #title>
+                <v-fade-transition>
+                  <span v-if="!rail || mobile" class="text-truncate">{{ t(m.titleKey) }}</span>
+                </v-fade-transition>
+              </template>
+            </v-list-item>
+          </template>
+        </v-list>
+      </v-navigation-drawer>
 
-    <v-navigation-drawer
-      v-model="drawerOpen"
-      :temporary="mobile"
-      :permanent="!mobile"
-      :rail="!mobile && rail"
-      :width="232"
-      :rail-width="66"
-      class="admin-drawer"
-    >
-      <v-list nav density="comfortable" class="py-2">
-        <template v-for="group in menuGroups" :key="group.key">
-          <div v-if="!rail || mobile" class="drawer-section">{{ t(group.titleKey) }}</div>
-          <v-list-item
-            v-for="m in group.items"
-            :key="m.key"
-            :active="current === m.key"
-            :prepend-icon="m.icon"
-            :title="rail && !mobile ? undefined : t(m.titleKey)"
-            :aria-label="t(m.titleKey)"
-            class="nav-item"
-            :class="{ 'nav-item--active': current === m.key }"
-            @pointerenter="prefetchPane(m.key)"
-            @focus="prefetchPane(m.key)"
-            @click="onSelect(m.key)"
+      <v-main>
+        <v-progress-linear v-if="paneLoading" color="primary" indeterminate />
+        <v-container fluid class="pa-4 pa-md-6">
+          <Transition :name="paneTransition" mode="out-in" appear>
+            <component
+              :is="activeComponent"
+              v-if="renderedReady"
+              :key="renderedKey"
+            />
+            <v-sheet v-else key="__pane-loading" color="transparent" class="d-flex flex-column align-center justify-center ga-3 py-12">
+              <v-progress-circular indeterminate color="primary" size="34" width="3" />
+              <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
+            </v-sheet>
+          </Transition>
+        </v-container>
+      </v-main>
+
+      <v-dialog v-model="pwdOpen" max-width="440px">
+        <v-card>
+          <v-card-title class="text-h6">{{ t('common.password.title') }}</v-card-title>
+          <v-card-text>
+            <v-alert v-if="pwdError" type="error" variant="tonal" density="compact" class="mb-4">
+              {{ pwdError }}
+            </v-alert>
+            <div class="text-caption text-medium-emphasis mb-4">{{ t('common.password.hint') }}</div>
+            <v-text-field
+              v-model="pwdForm.current"
+              :label="t('common.password.current')"
+              type="password"
+              autocomplete="current-password"
+              class="mb-2"
+            />
+            <v-text-field
+              v-model="pwdForm.next"
+              :label="t('common.password.new')"
+              type="password"
+              autocomplete="new-password"
+              class="mb-2"
+            />
+            <v-text-field
+              v-model="pwdForm.confirm"
+              :label="t('common.password.confirm')"
+              type="password"
+              autocomplete="new-password"
+            />
+          </v-card-text>
+          <v-card-actions>
+            <v-btn variant="text" :disabled="pwdBusy" @click="pwdOpen = false">{{ t('common.cancel') }}</v-btn>
+            <v-spacer />
+            <v-btn color="primary" variant="flat" :loading="pwdBusy" @click="submitPassword">{{ t('common.confirm') }}</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
+      <v-snackbar
+        v-model="toast.show"
+        :color="toast.color"
+        :timeout="toast.timeout"
+        location="bottom"
+      >
+        <div class="d-flex align-center ga-2">
+          <v-icon
+            :icon="toast.color === 'error' ? 'mdi-alert-circle-outline' : toast.color === 'warning' ? 'mdi-alert-outline' : 'mdi-check-circle-outline'"
+            size="18"
           />
+          <span>{{ toast.text }}</span>
+        </div>
+        <template #actions>
+          <v-btn variant="text" size="small" @click="toast.show = false">{{ t('common.close') }}</v-btn>
         </template>
-      </v-list>
-    </v-navigation-drawer>
-
-    <v-main class="admin-main">
-      <div class="admin-container">
-        <Transition name="admin-page" mode="out-in" appear>
-          <component
-            :is="activeComponent"
-            v-if="renderedReady"
-            :key="renderedKey"
-          />
-          <div v-else key="__pane-loading" class="boot-block">
-            <v-progress-circular indeterminate color="primary" size="34" width="3" />
-            <span>{{ t('common.loading') }}</span>
-          </div>
-        </Transition>
-      </div>
-    </v-main>
-
-    <v-dialog v-model="pwdOpen" max-width="440px" class="admin-dialog">
-      <v-card>
-        <v-card-title>{{ t('common.password.title') }}</v-card-title>
-        <v-card-text>
-          <v-alert v-if="pwdError" type="error" variant="tonal" density="compact" class="mb-3">
-            {{ pwdError }}
-          </v-alert>
-          <div class="form-hint mb-3">{{ t('common.password.hint') }}</div>
-          <v-text-field
-            v-model="pwdForm.current"
-            :label="t('common.password.current')"
-            type="password"
-            autocomplete="current-password"
-            class="mb-1"
-          />
-          <v-text-field
-            v-model="pwdForm.next"
-            :label="t('common.password.new')"
-            type="password"
-            autocomplete="new-password"
-          />
-          <v-text-field
-            v-model="pwdForm.confirm"
-            :label="t('common.password.confirm')"
-            type="password"
-            autocomplete="new-password"
-          />
-        </v-card-text>
-        <v-card-actions>
-          <v-btn variant="text" :disabled="pwdBusy" @click="pwdOpen = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="pwdBusy" @click="submitPassword">{{ t('common.confirm') }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-snackbar
-      v-model="toast.show"
-      :color="toast.color"
-      :timeout="toast.timeout"
-      location="bottom"
-      rounded="lg"
-      class="admin-snackbar"
-    >
-      <div class="d-flex align-center ga-2">
-        <v-icon
-          :icon="toast.color === 'error' ? 'mdi-alert-circle-outline' : toast.color === 'warning' ? 'mdi-alert-outline' : 'mdi-check-circle-outline'"
-          size="18"
-        />
-        <span>{{ toast.text }}</span>
-      </div>
-      <template #actions>
-        <v-btn variant="text" size="small" @click="toast.show = false">{{ t('common.close') }}</v-btn>
-      </template>
-    </v-snackbar>
+      </v-snackbar>
     </template>
   </v-app>
 </template>
-
-<style scoped>
-.lang-btn__label {
-  margin-left: 4px;
-  font-size: 0.78rem;
-  font-weight: 600;
+<style>
+.v-card--variant-outlined,
+.v-sheet--border {
+  border: none !important;
 }
 
-.admin-menu {
-  border: 1px solid rgba(var(--v-theme-border), 0.8);
-}
-
-.account-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  margin-left: 4px;
-  padding: 0 6px 0 3px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: rgb(var(--v-theme-on-surface));
-  cursor: pointer;
-  transition: background-color 0.16s ease, transform 0.16s var(--admin-ease);
-}
-
-.account-btn:hover {
-  background: rgba(var(--v-theme-on-surface), 0.06);
-  transform: translateY(-1px);
-}
-
-.account-btn:active {
-  transform: scale(0.97);
-}
-
-.account-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: rgb(var(--v-theme-on-surface-variant));
-  background: rgba(var(--v-theme-on-surface), 0.08);
-}
-
-.account-name {
-  font-size: 0.8rem;
-  font-weight: 500;
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-pop {
-  padding: 8px 14px 10px;
-}
-
-.account-pop__name {
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-
-.account-pop__sub {
-  margin-top: 2px;
-  font-size: 0.72rem;
-  color: rgba(var(--v-theme-on-surface), 0.6);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-@media (max-width: 600px) {
-  .account-btn {
-    margin-left: 0;
-    padding: 0 3px;
-  }
+.v-table > .v-table__wrapper > table,
+.v-table > .v-table__wrapper > table > thead > tr > th,
+.v-table > .v-table__wrapper > table > tbody > tr > td {
+  border: none !important;
 }
 </style>

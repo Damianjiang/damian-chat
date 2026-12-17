@@ -14,8 +14,6 @@ import {
 import { adminAuth, isOwner } from '../auth'
 import { formatTime } from '../format'
 import { showToast, toastError } from '../toast'
-import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
 
 const loading = ref(false)
 const accounts = ref<AdminAccount[]>([])
@@ -212,315 +210,185 @@ onMounted(() => { void load() })
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('admins.title')">
-      <template #actions>
-        <v-btn
-          variant="text"
-          :loading="loading"
-          @click="load"
-        >
-          {{ t('common.refresh') }}
-        </v-btn>
-        <v-btn
-          v-if="owner"
-          color="primary"
-          @click="openCreate"
-        >
-          {{ t('admins.create') }}
-        </v-btn>
-      </template>
-    </PageHeader>
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('admins.title') }}</h1>
+      <div class="d-flex flex-wrap ga-2">
+        <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
+        <v-btn v-if="owner" color="primary" variant="flat" @click="openCreate">{{ t('admins.create') }}</v-btn>
+      </div>
+    </div>
 
-    <v-alert
-      v-if="!owner"
-      type="info"
-      variant="tonal"
-      border="start"
-      class="admin-banner"
-    >
+    <v-alert v-if="!owner" type="info" variant="tonal" density="compact" class="mb-4">
       {{ t('admins.ownerLocked') }}
     </v-alert>
 
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h3 class="card-head__title">
-          {{ t('admins.role.owner') }}
-          <span class="count-badge">{{ owners.length }}</span>
-        </h3>
-      </div>
-      <div class="card-body">
-        <div class="table-wrap">
-          <table class="admin-table admin-table--wide">
-            <thead>
-              <tr>
-                <th>{{ t('admins.col.username') }}</th>
-                <th>{{ t('admins.col.nickname') }}</th>
-                <th>{{ t('admins.col.permissions') }}</th>
-                <th>{{ t('admins.col.status') }}</th>
-                <th>{{ t('admins.col.lastLogin') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="a in owners" :key="a.id">
-                <td class="cell-nowrap" :data-label="t('admins.col.username')">
-                  <span class="mono">{{ a.username }}</span>
-                  <v-chip v-if="a.id === selfId" size="x-small" color="primary" variant="tonal" class="ml-2">
-                    {{ t('admins.tag.self') }}
-                  </v-chip>
-                </td>
-                <td :data-label="t('admins.col.nickname')">{{ a.nickname || t('common.dash') }}</td>
-                <td :data-label="t('admins.col.permissions')">
-                  <span class="pill">{{ t('admins.role.owner') }}</span>
-                </td>
-                <td :data-label="t('admins.col.status')">
-                  <v-chip size="small" color="success" variant="tonal">{{ t('admins.status.enabled') }}</v-chip>
-                </td>
-                <td class="cell-nowrap mono" :data-label="t('admins.col.lastLogin')">
-                  {{ lastLoginText(a.lastLoginAt) }}
-                  <span v-if="a.lastLoginIp" class="text-muted"> · {{ a.lastLoginIp }}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
+        {{ t('admins.role.owner') }}
+        <v-chip size="x-small" variant="tonal" color="primary">{{ owners.length }}</v-chip>
+      </v-card-title>
+      <v-card-text>
+        <v-table hover density="comfortable" class="text-body-2">
+          <thead>
+            <tr>
+              <th>{{ t('admins.col.username') }}</th>
+              <th>{{ t('admins.col.nickname') }}</th>
+              <th>{{ t('admins.col.permissions') }}</th>
+              <th>{{ t('admins.col.status') }}</th>
+              <th>{{ t('admins.col.lastLogin') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="a in owners" :key="a.id">
+              <td class="text-no-wrap">
+                {{ a.username }}
+                <v-chip v-if="a.id === selfId" size="x-small" color="primary" variant="tonal" class="ml-2">{{ t('admins.tag.self') }}</v-chip>
+              </td>
+              <td>{{ a.nickname || t('common.dash') }}</td>
+              <td><v-chip size="small" variant="tonal">{{ t('admins.role.owner') }}</v-chip></td>
+              <td><v-chip size="small" color="success" variant="tonal">{{ t('admins.status.enabled') }}</v-chip></td>
+              <td class="text-no-wrap text-caption">
+                {{ lastLoginText(a.lastLoginAt) }}
+                <span v-if="a.lastLoginIp" class="text-medium-emphasis"> · {{ a.lastLoginIp }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
     </v-card>
 
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h3 class="card-head__title">
-          {{ t('admins.role.sub') }}
-          <span class="count-badge">{{ subs.length }}</span>
-        </h3>
-      </div>
-      <div class="card-body">
-        <EmptyState
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
+        {{ t('admins.role.sub') }}
+        <v-chip size="x-small" variant="tonal" color="primary">{{ subs.length }}</v-chip>
+      </v-card-title>
+      <v-card-text>
+        <v-empty-state
           v-if="subs.length === 0"
+          class="py-8"
           icon="mdi-shield-account-outline"
           :title="t('admins.noSub')"
-          :hint="owner ? t('admins.create') : ''"
+          :text="owner ? t('admins.create') : ''"
         />
-        <div v-else class="table-wrap">
-          <table class="admin-table admin-table--xwide">
-            <thead>
-              <tr>
-                <th>{{ t('admins.col.username') }}</th>
-                <th>{{ t('admins.col.nickname') }}</th>
-                <th>{{ t('admins.col.permissions') }}</th>
-                <th>{{ t('admins.col.status') }}</th>
-                <th>{{ t('admins.col.lastLogin') }}</th>
-                <th v-if="owner">{{ t('admins.col.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="a in subs" :key="a.id">
-                <td class="cell-nowrap" :data-label="t('admins.col.username')">
-                  <span class="mono">{{ a.username }}</span>
-                  <v-chip v-if="a.id === selfId" size="x-small" color="primary" variant="tonal" class="ml-2">
-                    {{ t('admins.tag.self') }}
-                  </v-chip>
-                </td>
-                <td :data-label="t('admins.col.nickname')">{{ a.nickname || t('common.dash') }}</td>
-                <td :data-label="t('admins.col.permissions')">
-                  <div class="perm-chips">
-                    <span v-for="p in permSummary(a)" :key="p" class="pill">
-                      {{ permLabel(p) }}
-                    </span>
-                  </div>
-                </td>
-                <td :data-label="t('admins.col.status')">
-                  <v-chip v-if="a.disabled" size="small" color="error" variant="tonal">
-                    {{ t('admins.status.disabled') }}
-                  </v-chip>
-                  <v-chip v-else size="small" color="success" variant="tonal">
-                    {{ t('admins.status.enabled') }}
-                  </v-chip>
-                </td>
-                <td class="cell-nowrap mono" :data-label="t('admins.col.lastLogin')">
-                  {{ lastLoginText(a.lastLoginAt) }}
-                  <span v-if="a.lastLoginIp" class="text-muted"> · {{ a.lastLoginIp }}</span>
-                </td>
-                <td v-if="owner" class="cell-actions" :data-label="t('admins.col.actions')">
-                  <v-btn size="small" variant="text" @click="openEdit(a)">
-                    {{ t('admins.action.edit') }}
-                  </v-btn>
-                  <v-btn size="small" variant="text" @click="openReset(a)">
-                    {{ t('admins.action.reset') }}
-                  </v-btn>
-                  <v-btn
-                    v-if="a.id !== selfId"
-                    size="small"
-                    variant="text"
-                    color="error"
-                    @click="openDelete(a)"
-                  >
-                    {{ t('admins.action.delete') }}
-                  </v-btn>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <v-table v-else hover density="comfortable" class="text-body-2">
+          <thead>
+            <tr>
+              <th>{{ t('admins.col.username') }}</th>
+              <th>{{ t('admins.col.nickname') }}</th>
+              <th>{{ t('admins.col.permissions') }}</th>
+              <th>{{ t('admins.col.status') }}</th>
+              <th>{{ t('admins.col.lastLogin') }}</th>
+              <th v-if="owner">{{ t('admins.col.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="a in subs" :key="a.id">
+              <td class="text-no-wrap">
+                {{ a.username }}
+                <v-chip v-if="a.id === selfId" size="x-small" color="primary" variant="tonal" class="ml-2">{{ t('admins.tag.self') }}</v-chip>
+              </td>
+              <td>{{ a.nickname || t('common.dash') }}</td>
+              <td>
+                <div class="d-flex flex-wrap ga-1">
+                  <v-chip v-for="p in permSummary(a)" :key="p" size="small" variant="tonal">{{ permLabel(p) }}</v-chip>
+                </div>
+              </td>
+              <td>
+                <v-chip v-if="a.disabled" size="small" color="error" variant="tonal">{{ t('admins.status.disabled') }}</v-chip>
+                <v-chip v-else size="small" color="success" variant="tonal">{{ t('admins.status.enabled') }}</v-chip>
+              </td>
+              <td class="text-no-wrap text-caption">
+                {{ lastLoginText(a.lastLoginAt) }}
+                <span v-if="a.lastLoginIp" class="text-medium-emphasis"> · {{ a.lastLoginIp }}</span>
+              </td>
+              <td v-if="owner" class="text-no-wrap">
+                <v-btn size="small" variant="text" @click="openEdit(a)">{{ t('admins.action.edit') }}</v-btn>
+                <v-btn size="small" variant="text" @click="openReset(a)">{{ t('admins.action.reset') }}</v-btn>
+                <v-btn v-if="a.id !== selfId" size="small" variant="text" color="error" @click="openDelete(a)">{{ t('admins.action.delete') }}</v-btn>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
     </v-card>
 
-    <v-dialog v-model="createOpen" max-width="560px" class="admin-dialog" scrollable>
+    <v-dialog v-model="createOpen" max-width="560" scrollable>
       <v-card>
-        <v-card-title>{{ t('admins.createTitle') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('admins.createTitle') }}</v-card-title>
         <v-card-text>
-          <v-alert v-if="createError" type="error" variant="tonal" density="compact" class="mb-3">
-            {{ createError }}
-          </v-alert>
-          <v-text-field
-            v-model="createForm.username"
-            :label="t('admins.form.username')"
-            :hint="t('admins.form.usernameHint')"
-            persistent-hint
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          />
-          <v-text-field
-            v-model="createForm.nickname"
-            :label="t('admins.form.nickname')"
-            autocomplete="off"
-          />
-          <v-text-field
-            v-model="createForm.password"
-            :label="t('admins.form.password')"
-            :hint="t('admins.form.passwordHint')"
-            persistent-hint
-            type="password"
-            autocomplete="new-password"
-          />
-          <div class="perm-title">{{ t('admins.form.permissions') }}</div>
-          <div class="form-hint mb-2">{{ t('admins.form.permissionsHint') }}</div>
-          <div class="perm-grid">
-            <label v-for="p in assignablePerms" :key="p" class="perm-item">
-              <v-checkbox v-model="createForm.permissions" :value="p" :label="permLabel(p)" />
-              <span class="perm-item__desc">{{ permDesc(p) }}</span>
-            </label>
-          </div>
+          <v-alert v-if="createError" type="error" variant="tonal" density="compact" class="mb-4">{{ createError }}</v-alert>
+          <v-text-field v-model="createForm.username" :label="t('admins.form.username')" :hint="t('admins.form.usernameHint')" persistent-hint autocomplete="off" autocapitalize="off" spellcheck="false" class="mb-2" />
+          <v-text-field v-model="createForm.nickname" :label="t('admins.form.nickname')" autocomplete="off" class="mb-2" />
+          <v-text-field v-model="createForm.password" :label="t('admins.form.password')" :hint="t('admins.form.passwordHint')" persistent-hint type="password" autocomplete="new-password" class="mb-4" />
+          <div class="text-subtitle-2 font-weight-medium mb-1">{{ t('admins.form.permissions') }}</div>
+          <div class="text-caption text-medium-emphasis mb-2">{{ t('admins.form.permissionsHint') }}</div>
+          <v-row dense>
+            <v-col v-for="p in assignablePerms" :key="p" cols="12" md="6">
+              <v-checkbox v-model="createForm.permissions" :value="p" :label="permLabel(p)" hide-details />
+              <div class="text-caption text-medium-emphasis">{{ permDesc(p) }}</div>
+            </v-col>
+          </v-row>
         </v-card-text>
         <v-card-actions>
           <v-btn variant="text" :disabled="createSaving" @click="createOpen = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="createSaving" @click="submitCreate">{{ t('common.confirm') }}</v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" :loading="createSaving" @click="submitCreate">{{ t('common.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="editOpen" max-width="560px" class="admin-dialog" scrollable>
+    <v-dialog v-model="editOpen" max-width="560" scrollable>
       <v-card>
-        <v-card-title>{{ t('admins.editTitle') }} · {{ editTarget?.username }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('admins.editTitle') }} · {{ editTarget?.username }}</v-card-title>
         <v-card-text>
-          <v-alert v-if="editError" type="error" variant="tonal" density="compact" class="mb-3">
-            {{ editError }}
-          </v-alert>
-          <v-text-field
-            v-model="editForm.nickname"
-            :label="t('admins.form.nickname')"
-            autocomplete="off"
-          />
-          <div class="perm-title">{{ t('admins.form.permissions') }}</div>
-          <div class="form-hint mb-2">{{ t('admins.form.permissionsHint') }}</div>
-          <div class="perm-grid">
-            <label v-for="p in assignablePerms" :key="p" class="perm-item">
-              <v-checkbox v-model="editForm.permissions" :value="p" :label="permLabel(p)" />
-              <span class="perm-item__desc">{{ permDesc(p) }}</span>
-            </label>
-          </div>
-          <v-checkbox
-            v-model="editForm.disabled"
-            :label="t('admins.form.disabled')"
-            class="mt-2"
-          />
-          <div class="form-hint">{{ t('admins.form.disabledHint') }}</div>
+          <v-alert v-if="editError" type="error" variant="tonal" density="compact" class="mb-4">{{ editError }}</v-alert>
+          <v-text-field v-model="editForm.nickname" :label="t('admins.form.nickname')" autocomplete="off" class="mb-4" />
+          <div class="text-subtitle-2 font-weight-medium mb-1">{{ t('admins.form.permissions') }}</div>
+          <div class="text-caption text-medium-emphasis mb-2">{{ t('admins.form.permissionsHint') }}</div>
+          <v-row dense>
+            <v-col v-for="p in assignablePerms" :key="p" cols="12" md="6">
+              <v-checkbox v-model="editForm.permissions" :value="p" :label="permLabel(p)" hide-details />
+              <div class="text-caption text-medium-emphasis">{{ permDesc(p) }}</div>
+            </v-col>
+          </v-row>
+          <v-checkbox v-model="editForm.disabled" :label="t('admins.form.disabled')" class="mt-2" hide-details />
+          <div class="text-caption text-medium-emphasis">{{ t('admins.form.disabledHint') }}</div>
         </v-card-text>
         <v-card-actions>
           <v-btn variant="text" :disabled="editSaving" @click="editOpen = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="editSaving" @click="submitEdit">{{ t('common.save') }}</v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" :loading="editSaving" @click="submitEdit">{{ t('common.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="resetOpen" max-width="440px" class="admin-dialog">
+    <v-dialog v-model="resetOpen" max-width="440">
       <v-card>
-        <v-card-title>{{ t('admins.resetTitle') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('admins.resetTitle') }}</v-card-title>
         <v-card-text>
           <p class="mb-3">{{ t('admins.resetConfirm', { name: resetTarget?.username ?? '' }) }}</p>
-          <v-alert v-if="resetError" type="error" variant="tonal" density="compact" class="mb-3">
-            {{ resetError }}
-          </v-alert>
-          <v-text-field
-            v-model="resetPassword"
-            :label="t('admins.resetPasswordLabel')"
-            :hint="t('admins.form.passwordHint')"
-            persistent-hint
-            type="password"
-            autocomplete="new-password"
-          />
+          <v-alert v-if="resetError" type="error" variant="tonal" density="compact" class="mb-4">{{ resetError }}</v-alert>
+          <v-text-field v-model="resetPassword" :label="t('admins.resetPasswordLabel')" :hint="t('admins.form.passwordHint')" persistent-hint type="password" autocomplete="new-password" />
         </v-card-text>
         <v-card-actions>
           <v-btn variant="text" :disabled="resetSaving" @click="resetOpen = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="resetSaving" @click="submitReset">{{ t('common.confirm') }}</v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" :loading="resetSaving" @click="submitReset">{{ t('common.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="deleteOpen" max-width="460px" class="admin-dialog">
+    <v-dialog v-model="deleteOpen" max-width="460">
       <v-card>
-        <v-card-title>{{ t('admins.deleteTitle') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('admins.deleteTitle') }}</v-card-title>
         <v-card-text>{{ t('admins.deleteConfirm', { name: deleteTarget?.username ?? '' }) }}</v-card-text>
         <v-card-actions>
           <v-btn variant="text" :disabled="deleteBusy" @click="deleteOpen = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="error" :loading="deleteBusy" @click="submitDelete">{{ t('common.delete') }}</v-btn>
+          <v-spacer />
+          <v-btn color="error" variant="flat" :loading="deleteBusy" @click="submitDelete">{{ t('common.delete') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
   </div>
 </template>
-
-<style scoped>
-.perm-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.perm-title {
-  margin-top: 16px;
-  font-size: 0.86rem;
-  font-weight: 700;
-}
-
-.perm-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-  gap: 6px 14px;
-}
-
-.perm-item {
-  display: flex;
-  flex-direction: column;
-  padding: 5px 0;
-  border-radius: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.perm-item__desc {
-  font-size: 0.7rem;
-  line-height: 1.4;
-  padding-left: 40px;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-@media (max-width: 600px) {
-  .perm-item__desc {
-    padding-left: 0;
-    padding-bottom: 4px;
-  }
-}
-</style>

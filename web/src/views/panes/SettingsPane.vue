@@ -1,14 +1,14 @@
 <template>
-  <v-sheet class="wx-panes" flat>
-    <div class="wx-pane-bar wx-chat-bar">
+  <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
+    <v-toolbar density="compact" flat border="b">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
 
       <v-toolbar-title class="text-body-large font-weight-medium" @click="onTitleClick">{{ t('settings.title') }}</v-toolbar-title>
-    </div>
+    </v-toolbar>
 
-    <div class="wx-settings-bg flex-grow-1 overflow-y-auto wx-scroll pa-2">
+    <div class="flex-grow-1 overflow-y-auto pa-2">
 
-      <v-list bg-color="surface" class="wx-settings-group">
+      <v-list bg-color="surface" >
         <v-list-item @click="router.push({ name: 'profile' })">
           <v-list-item-title>{{ t('settings.profile') }}</v-list-item-title>
           <template #append><v-icon icon="mdi-chevron-right" /></template>
@@ -22,7 +22,7 @@
         <v-list-item @click="openWxidDialog">
           <v-list-item-title>{{ t('account.wxid') }}</v-list-item-title>
           <template #append>
-            <span class="text-body-medium text-medium-emphasis mr-1 wx-wxid-text">{{ auth.user?.wxId || '--' }}</span>
+            <span class="text-body-medium text-medium-emphasis mr-1">{{ auth.user?.wxId || '--' }}</span>
             <v-icon icon="mdi-chevron-right" size="small" />
           </template>
         </v-list-item>
@@ -30,7 +30,7 @@
         <v-list-item @click="openEmailDialog">
           <v-list-item-title>{{ t('account.email') }}</v-list-item-title>
           <template #append>
-            <span class="text-body-medium text-medium-emphasis mr-1 wx-wxid-text">{{ auth.user?.email || t('account.email.notBound') }}</span>
+            <span class="text-body-medium text-medium-emphasis mr-1">{{ auth.user?.email || t('account.email.notBound') }}</span>
             <v-icon icon="mdi-chevron-right" size="small" />
           </template>
         </v-list-item>
@@ -46,7 +46,7 @@
         </v-list-item>
       </v-list>
 
-      <v-list bg-color="surface" class="wx-settings-group mt-2">
+      <v-list bg-color="surface" class="mt-2">
         <v-list-item @click="router.push({ name: 'blocked' })">
           <v-list-item-title>{{ t('settings.blocked') }}</v-list-item-title>
 
@@ -61,7 +61,7 @@
           <template #append>
             <v-menu :close-on-content-click="false" location="end">
               <template #activator="{ props }">
-                <v-btn v-bind="props" class="wx-lang-btn" density="comfortable" size="small" variant="tonal">
+                <v-btn v-bind="props"  density="comfortable" size="small" variant="tonal">
                   <span class="text-body-2">{{ langButtonLabel }}</span>
                 </v-btn>
               </template>
@@ -111,6 +111,14 @@
           </template>
         </v-list-item>
 
+        <v-list-item @click="backupDialog = true">
+          <v-list-item-title>{{ t('settings.backup') }}</v-list-item-title>
+          <template #append>
+            <v-icon icon="mdi-database-export-outline" />
+            <v-icon icon="mdi-chevron-right" size="small" />
+          </template>
+        </v-list-item>
+
         <v-list-item @click="onCheckUpdate">
           <v-list-item-title>{{ t('settings.update') }}</v-list-item-title>
 
@@ -122,7 +130,7 @@
         </v-list-item>
       </v-list>
 
-      <v-list bg-color="surface" class="wx-settings-group mt-2">
+      <v-list bg-color="surface" class="mt-2">
         <v-list-item @click="openAbout">
           <v-list-item-title>{{ t('settings.about') }}</v-list-item-title>
 
@@ -134,7 +142,7 @@
       </v-list>
 
       <template v-if="devUnlocked">
-        <v-list bg-color="surface" class="wx-settings-group mt-2">
+        <v-list bg-color="surface" class="mt-2">
           <v-list-item @click="openDevLogs">
             <v-list-item-title>{{ t('settings.devlogs') }}</v-list-item-title>
             <template #append>
@@ -145,9 +153,9 @@
         </v-list>
       </template>
 
-      <v-list bg-color="surface" class="wx-settings-group mt-2">
+      <v-list bg-color="surface" class="mt-2">
         <v-list-item @click="logoutDialog = true">
-          <div class="text-body-large text-center" style="width: 100%; color: #fa5151">{{ t('settings.logout') }}</div>
+          <div class="text-body-large text-center text-error w-100">{{ t('settings.logout') }}</div>
         </v-list-item>
       </v-list>
     </div>
@@ -161,7 +169,7 @@
           <v-text-field v-model="newPwd" autocomplete="new-password" :label="t('settings.pwd.new')" type="password" />
           <v-text-field v-model="newPwd2" autocomplete="new-password" :label="t('settings.pwd.confirm')" type="password" />
 
-          <div v-if="pwdCaptchaRequired" class="d-flex align-center gap-2 mt-2">
+          <div v-if="pwdCaptchaRequired" class="d-flex align-center ga-2 mt-2">
             <v-text-field
               v-model="pwdCaptchaInput"
               :label="t('login.captcha')"
@@ -170,14 +178,16 @@
               hide-details
               variant="outlined"
             />
-            <img
+            <v-img
               v-if="pwdCaptchaImage"
               :alt="t('login.captcha')"
+              class="rounded border flex-shrink-0 cursor-pointer"
+              height="48"
               :src="pwdCaptchaImage"
               :title="t('login.captcha.refresh')"
-              style="height:48px;border-radius:8px;cursor:pointer;border:1px solid rgba(0,0,0,.12);flex:0 0 auto"
+              width="120"
               @click="refreshPwdCaptcha"
-            >
+            />
           </div>
         </v-card-text>
 
@@ -237,7 +247,7 @@
             type="email"
           />
 
-          <div class="d-flex align-center gap-2">
+          <div class="d-flex align-center ga-2">
             <v-text-field
               v-model="bindCode"
               class="flex-grow-1"
@@ -246,7 +256,7 @@
             />
 
             <v-btn
-              class="wx-code-btn"
+
               :disabled="!emailValid || emailCodeLeft > 0"
               :loading="emailCodeSending"
               variant="tonal"
@@ -254,7 +264,7 @@
             >{{ emailCodeLeft > 0 ? t('account.email.code.resend', { n: emailCodeLeft }) : t('account.email.code.send') }}</v-btn>
           </div>
 
-          <div v-if="settingsCaptchaRequired" class="d-flex align-center gap-2 mt-2">
+          <div v-if="settingsCaptchaRequired" class="d-flex align-center ga-2 mt-2">
             <v-text-field
               v-model="settingsCaptchaInput"
               class="flex-grow-1"
@@ -263,7 +273,7 @@
               :label="t('login.captcha')"
               :placeholder="t('login.captcha.ph')"
             />
-            <div class="wx-settings-captcha" :title="t('login.captcha.refresh')" @click="refreshSettingsCaptcha">
+            <div  :title="t('login.captcha.refresh')" @click="refreshSettingsCaptcha">
               <img v-if="settingsCaptchaImage" :alt="t('login.captcha')" :src="settingsCaptchaImage">
               <v-icon v-else icon="mdi-reload" />
             </div>
@@ -415,6 +425,16 @@
         <v-card-title>{{ t('settings.privacy') }}</v-card-title>
 
         <v-card-text>
+          <div class="text-body-2 mb-2">{{ t('settings.privacy.showOnline') }}</div>
+          <v-switch
+            v-model="privacy.showOnline"
+            color="primary"
+            density="compact"
+            hide-details
+            :label="t('settings.privacy.showOnlineSwitch')"
+          />
+          <div class="text-caption text-medium-emphasis mb-3">{{ t('settings.privacy.showOnlineHint') }}</div>
+
           <v-switch
             v-model="privacy.searchable"
             color="primary"
@@ -527,7 +547,7 @@
             :counter="2000"
             :rows="5"
             autocomplete="off"
-            class="feedback-ta"
+
             density="comfortable"
             :label="t('settings.feedback.label')"
             variant="outlined"
@@ -546,7 +566,7 @@
     </v-dialog>
 
     <v-dialog v-model="devLogDialog" max-width="720" persistent>
-      <v-card class="devlog-card">
+      <v-card >
         <v-card-title class="d-flex align-center">
           <v-icon icon="mdi-console" />
           <span>{{ t('settings.devlogs') }}</span>
@@ -560,9 +580,9 @@
             <v-btn size="small" variant="tonal" @click="copyDevLogs">{{ t('settings.devlogs.copy') }}</v-btn>
             <v-btn size="small" variant="tonal" @click="downloadDevLogs">{{ t('settings.devlogs.download') }}</v-btn>
             <v-spacer />
-            <v-checkbox v-model="devLogLive" class="devlog-live" density="compact" hide-details :label="t('settings.devlogs.live')" />
+            <v-checkbox v-model="devLogLive"  density="compact" hide-details :label="t('settings.devlogs.live')" />
           </div>
-          <pre class="devlog-viewer">{{ devLogText || t('settings.devlogs.empty') }}</pre>
+          <pre >{{ devLogText || t('settings.devlogs.empty') }}</pre>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -570,6 +590,8 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <local-backup-dialog v-model="backupDialog" />
 
     <v-snackbar v-model="snack" :timeout="1800">{{ snackMsg }}</v-snackbar>
   </v-sheet>
@@ -609,6 +631,7 @@
   import { checkForUpdate, formatBuild, RUNNING_VERSION, updateState } from '@/lib/updater'
   import { APP_VERSION } from '@/lib/version'
   import SliderCaptcha from '@/components/SliderCaptcha.vue'
+  import LocalBackupDialog from '@/components/LocalBackupDialog.vue'
     import { useAuthStore } from '@/stores/auth'
   import { useContactsStore } from '@/stores/contacts'
   import { useLanguageStore } from '@/stores/language'
@@ -852,7 +875,7 @@
   }
 
   const privacyDialog = ref(false)
-  const privacy = reactive<Record<string, boolean>>({ searchable: true, strangerMoments: true, signatureVisible: true, searchByPhone: true, searchByWxId: true })
+  const privacy = reactive<Record<string, boolean>>({ showOnline: true, searchable: true, strangerMoments: true, signatureVisible: true, searchByPhone: true, searchByWxId: true })
   const privacyLoading = ref(false)
 
   async function savePrivacy () {
@@ -1061,6 +1084,7 @@
     try {
       await api.post('/auth/email-code', {
         email: bindEmail.value.trim(),
+        purpose: 'bind',
         captchaId: settingsCaptchaId.value || undefined,
         captcha: settingsCaptchaRequired.value ? settingsCaptchaInput.value.trim() : undefined,
       })
@@ -1102,6 +1126,7 @@
 
   const cacheSize = ref(t('common.loading'))
   const cacheDialog = ref(false)
+  const backupDialog = ref(false)
   const cacheClearing = ref(false)
   const cacheOpts = reactive({ chat: true, media: true, local: false })
   const anyCacheChecked = computed(() => cacheOpts.chat || cacheOpts.media || cacheOpts.local)
@@ -1346,103 +1371,3 @@
     if (emailCodeTimer) { clearInterval(emailCodeTimer); emailCodeTimer = null }
   })
 </script>
-
-<style scoped>
-.wx-chat-bar {
-  border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
-}
-
-.wx-settings-bg {
-  background: #ededed;
-}
-
-.v-theme--dark .wx-settings-bg {
-  background: #121212;
-}
-
-.wx-settings-group {
-  border-radius: 10px;
-  overflow: hidden;
-}
-.dm-theme-swatches {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.dm-swatch {
-  width: 20px;
-  height: 20px;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  cursor: pointer;
-  padding: 0;
-  transition: transform 0.12s ease;
-}
-
-.dm-swatch:hover {
-  transform: scale(1.12);
-}
-
-.dm-swatch-active {
-  border-color: rgb(var(--v-theme-on-surface));
-  transform: scale(1.12);
-}
-
-.feedback-ta :deep(.v-field__field) { min-height: 110px; }
-.feedback-ta :deep(textarea) { line-height: 1.5; }
-
-.devlog-viewer {
-  margin: 0;
-  padding: 10px;
-  height: 360px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: Consolas, "SFMono-Regular", Menlo, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  background: #0f172a;
-  color: #d7e0ef;
-  border-radius: 8px;
-}
-.v-theme--dark .devlog-viewer { background: #000; }
-.devlog-live { margin: 0 !important; }
-
-.wx-wxid-text { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.wx-code-btn { flex: 0 0 auto; }
-
-.wx-settings-captcha {
-  flex: 0 0 auto;
-  width: 110px;
-  height: 40px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  cursor: pointer;
-  background: #ffffff;
-}
-.v-theme--dark .wx-settings-captcha {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.16);
-}
-.wx-settings-captcha img { width: 100%; height: 100%; object-fit: contain; }
-
-.wx-lang-btn {
-  background: rgba(0, 0, 0, 0.05);
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  color: #1a1a1a;
-}
-.wx-lang-btn:hover { background: rgba(0, 0, 0, 0.09); }
-html[data-dm-mode='dark'] .wx-lang-btn {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: #f5f5f5;
-}
-html[data-dm-mode='dark'] .wx-lang-btn:hover { background: rgba(255, 255, 255, 0.18); }
-
-</style>

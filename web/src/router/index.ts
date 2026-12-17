@@ -1,13 +1,14 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import Noop from '@/components/Noop.vue'
 import { api, clearTokens, getAccessToken, getRefreshToken } from '@/lib/api'
+import { installNavigationMotion } from '@/lib/navigationMotion'
 import { useAuthStore } from '@/stores/auth'
 
 declare module 'vue-router' {
   interface RouteMeta {
     public?: boolean
     section?: 'chat' | 'contacts' | 'moments' | 'discovery' | 'search' | 'me'
-    detail?: 'chat' | 'group' | 'contact' | 'moments' | 'settings' | 'personalize' | 'profile' | 'emojis' | 'favorites' | 'blocked'
+    detail?: 'chat' | 'group' | 'contact' | 'moments' | 'settings' | 'personalize' | 'profile' | 'favorites' | 'blocked'
     hideBottom?: boolean
   }
 }
@@ -44,7 +45,6 @@ const routes: RouteRecordRaw[] = [
       { path: 'personalize', name: 'personalize', component: Noop, meta: { section: 'me', detail: 'personalize', hideBottom: true } },
       { path: 'blocked', name: 'blocked', component: Noop, meta: { section: 'me', detail: 'blocked', hideBottom: true } },
       { path: 'profile', name: 'profile', component: Noop, meta: { section: 'me', detail: 'profile', hideBottom: true } },
-      { path: 'emojis', name: 'emojis', component: Noop, meta: { section: 'me', detail: 'emojis', hideBottom: true } },
       { path: 'favorites', name: 'favorites', component: Noop, meta: { section: 'me', detail: 'favorites', hideBottom: true } },
     ],
   },
@@ -71,6 +71,8 @@ window.addEventListener('vite:preloadError', () => {
   sessionStorage.setItem('wx_chunk_reload', '1')
   location.reload()
 })
+
+installNavigationMotion(hook => router.afterEach(hook))
 
 let sessionChecked: Promise<boolean> | null = null
 

@@ -2,7 +2,7 @@ import type { Message } from '@/types'
 import { decryptBytes, decryptText, encryptBytes, encryptText, hasCacheKey } from '@/lib/idb-crypto'
 
 const DB_NAME = 'wx_cache'
-const DB_VERSION = 2
+const DB_VERSION = 4
 const MEDIA_MAX_COUNT = 500 // 媒体 blob 上限：超限淘汰最旧，避免无界占用磁盘
 const MEDIA_MAX_BYTES = 512 * 1024 * 1024 // 媒体总量上限 512MB（视频大）
 
@@ -33,6 +33,9 @@ function openDB (): Promise<IDBDatabase> {
         }
         if (!db.objectStoreNames.contains('media')) {
           db.createObjectStore('media', { keyPath: 'fileId' })
+        }
+        if (!db.objectStoreNames.contains('userbg')) {
+          db.createObjectStore('userbg', { keyPath: 'id' })
         }
       }
       req.onsuccess = () => resolve(req.result)
@@ -315,14 +318,275 @@ export async function idbRemoveMedia (fileId: string): Promise<void> {
 
 const USER_BG_KEY = '__user_bg__'
 
+interface UserBgRecord {
+  id: string
+  blob: Blob
+  ext?: string
+  contentType?: string
+  at: number
+}
+
+// 背景图属于用户本机偏好：使用独立明文仓库，不依赖登录态和 HTTPS WebCrypto，
+// 这样 HTTP 部署也能上传、保存并在重启浏览器后继续生效。
 export async function idbPutUserBg (blob: Blob, ext?: string, contentType?: string): Promise<void> {
-  await idbPutMedia(USER_BG_KEY, blob, ext, contentType)
+  if (!supported()) throw new Error('indexedDB 不可用')
+  const db = await openDB()
+  const rec: UserBgRecord = {
+    id: 'bg',
+    blob,
+    ext,
+    contentType: contentType || blob.type || 'image/webp',
+    at: Date.now(),
+  }
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction('userbg', 'readwrite')
+    t.objectStore('userbg').put(rec)
+    t.oncomplete = () => resolve()
+    t.onerror = () => reject(t.error ?? new Error('背景保存失败'))
+    t.onabort = () => reject(t.error ?? new Error('背景保存失败'))
+  })
+  // 清掉旧版本可能存在的加密媒体记录，避免重复占空间
+  await idbRemoveMedia(USER_BG_KEY).catch(() => {})
 }
 
 export async function idbGetUserBg (): Promise<MediaRecord | null> {
-  return idbGetMedia(USER_BG_KEY)
+  if (!supported()) return null
+  try {
+    const db = await openDB()
+    const rec = await new Promise<UserBgRecord | null>((resolve, reject) => {
+      const req = db.transaction('userbg', 'readonly').objectStore('userbg').get('bg')
+      req.onsuccess = () => resolve((req.result as UserBgRecord) ?? null)
+      req.onerror = () => reject(req.error)
+    })
+    if (rec && rec.blob) {
+      return {
+        fileId: USER_BG_KEY,
+        blob: rec.blob,
+        ext: rec.ext,
+        contentType: rec.contentType || rec.blob.type || 'image/webp',
+        at: rec.at || Date.now(),
+      }
+    }
+  } catch {  }
+  // 兼容旧版：背景曾保存在加密媒体库中
+  try {
+    return await idbGetMedia(USER_BG_KEY)
+  } catch {
+    return null
+  }
 }
 
 export async function idbClearUserBg (): Promise<void> {
-  await idbRemoveMedia(USER_BG_KEY)
+  if (supported()) {
+    try {
+      const db = await openDB()
+      await new Promise<void>((resolve, reject) => {
+        const t = db.transaction('userbg', 'readwrite')
+        t.objectStore('userbg').delete('bg')
+        t.oncomplete = () => resolve()
+        t.onerror = () => reject(t.error)
+      })
+    } catch {  }
+  }
+  await idbRemoveMedia(USER_BG_KEY).catch(() => {})
+}
+
+
+export async function idbCountMedia (): Promise<number> {
+  if (!supported()) return 0
+  try {
+    const db = await openDB()
+    return await new Promise((resolve, reject) => {
+      const req = db.transaction('media', 'readonly').objectStore('media').count()
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+  } catch {
+    return 0
+  }
+}
+
+export interface BackupMediaRecord {
+  fileId: string
+  blob: Blob
+  ext?: string
+  contentType?: string
+  at: number
+}
+
+const yieldTask = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+
+export async function idbDumpMessages (onProgress?: (done: number, total: number) => void): Promise<Message[]> {
+  if (!supported() || !hasCacheKey()) return []
+  let rows: EncMessage[] = []
+  try {
+    const db = await openDB()
+    rows = await new Promise<EncMessage[]>((resolve, reject) => {
+      const req = db.transaction('messages', 'readonly').objectStore('messages').getAll()
+      req.onsuccess = () => resolve(req.result as EncMessage[])
+      req.onerror = () => reject(req.error)
+    })
+  } catch {
+    return []
+  }
+  const total = rows.length
+  const out: Message[] = []
+  const CHUNK = 12
+  for (let i = 0; i < total; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK)
+    const decoded = await Promise.all(chunk.map(async r => {
+      try {
+        const raw = await decryptText(r.iv, r.data)
+        const m = JSON.parse(raw) as Message
+        if (!m || !m.id || !m.conversationId) return null
+        if (m.pending || m.failed) return null
+        return m
+      } catch {
+        return null
+      }
+    }))
+    for (const m of decoded) if (m) out.push(m)
+    onProgress?.(Math.min(total, i + chunk.length), total)
+    await yieldTask()
+  }
+  return out
+}
+
+export async function idbDumpMedia (onProgress?: (done: number, total: number) => void): Promise<BackupMediaRecord[]> {
+  if (!supported() || !hasCacheKey()) return []
+  let rows: EncMedia[] = []
+  try {
+    const db = await openDB()
+    rows = await new Promise<EncMedia[]>((resolve, reject) => {
+      const req = db.transaction('media', 'readonly').objectStore('media').getAll()
+      req.onsuccess = () => resolve(req.result as EncMedia[])
+      req.onerror = () => reject(req.error)
+    })
+  } catch {
+    return []
+  }
+  const total = rows.length
+  const out: BackupMediaRecord[] = []
+  const CHUNK = 4
+  for (let i = 0; i < total; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK)
+    const decoded = await Promise.all(chunk.map(async r => {
+      try {
+        const plain = await decryptBytes(r.iv, r.data)
+        return {
+          fileId: r.fileId,
+          blob: new Blob([plain], { type: r.contentType || 'application/octet-stream' }),
+          ext: r.ext,
+          contentType: r.contentType,
+          at: r.at || Date.now(),
+        } as BackupMediaRecord
+      } catch {
+        return null
+      }
+    }))
+    for (const m of decoded) if (m) out.push(m)
+    onProgress?.(Math.min(total, i + chunk.length), total)
+    await yieldTask()
+  }
+  return out
+}
+
+export async function idbImportMessages (msgs: Message[], onProgress?: (done: number, total: number) => void): Promise<number> {
+  if (!supported() || !hasCacheKey() || msgs.length === 0) return 0
+  const valid = msgs.filter(m => m && typeof m.id === 'string' && m.id && typeof m.conversationId === 'string' && m.conversationId)
+  if (valid.length === 0) return 0
+  const total = valid.length
+  const enc: EncMessage[] = []
+  const CHUNK = 12
+  for (let i = 0; i < total; i += CHUNK) {
+    const chunk = valid.slice(i, i + CHUNK)
+    const items = await Promise.all(chunk.map(async m => {
+      try {
+        const clean: Message = { ...m }
+        delete clean.pending
+        delete clean.failed
+        delete clean.localKey
+        const { iv, data } = await encryptText(JSON.stringify(clean))
+        return { id: clean.id, conversationId: clean.conversationId, iv, data } as EncMessage
+      } catch {
+        return null
+      }
+    }))
+    for (const it of items) if (it) enc.push(it)
+    onProgress?.(Math.min(total, i + chunk.length), total)
+    await yieldTask()
+  }
+  if (enc.length === 0) return 0
+  try {
+    const db = await openDB()
+    await new Promise<void>((resolve, reject) => {
+      const t = db.transaction('messages', 'readwrite')
+      const store = t.objectStore('messages')
+      for (const r of enc) store.put(r)
+      t.oncomplete = () => resolve()
+      t.onerror = () => reject(t.error)
+      t.onabort = () => reject(t.error)
+    })
+    return enc.length
+  } catch {
+    return 0
+  }
+}
+
+export interface ImportMediaItem {
+  fileId: string
+  blob: Blob
+  ext?: string
+  contentType?: string
+  at?: number
+}
+
+export async function idbImportMedia (items: ImportMediaItem[], onProgress?: (done: number, total: number) => void): Promise<number> {
+  if (!supported() || !hasCacheKey() || items.length === 0) return 0
+  const valid = items.filter(x => x && x.fileId && x.blob)
+  if (valid.length === 0) return 0
+  const total = valid.length
+  const db = await openDB()
+  let stored = 0
+  const CHUNK = 4
+  for (let i = 0; i < total; i += CHUNK) {
+    const chunk = valid.slice(i, i + CHUNK)
+    const recs: EncMedia[] = []
+    for (const item of await Promise.all(chunk.map(async item => {
+      try {
+        const plain = await item.blob.arrayBuffer()
+        const { iv, data } = await encryptBytes(plain)
+        const rec: EncMedia = {
+          fileId: item.fileId,
+          at: item.at || Date.now(),
+          ext: item.ext,
+          contentType: item.contentType || item.blob.type || 'application/octet-stream',
+          size: item.blob.size,
+          iv,
+          data,
+        }
+        return rec
+      } catch {
+        return null
+      }
+    }))) {
+      if (item) recs.push(item)
+    }
+    if (recs.length > 0) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const t = db.transaction('media', 'readwrite')
+          const store = t.objectStore('media')
+          for (const r of recs) store.put(r)
+          t.oncomplete = () => resolve()
+          t.onerror = () => reject(t.error)
+          t.onabort = () => reject(t.error)
+        })
+        stored += recs.length
+      } catch {  }
+    }
+    onProgress?.(Math.min(total, i + chunk.length), total)
+    await yieldTask()
+  }
+  return stored
 }

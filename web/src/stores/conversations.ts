@@ -34,7 +34,7 @@ async function clearConversationCache () {
     delete msgWriteTimers[k]
   }
   await idbClearMessages()
-  // 内存层也清掉：否则设置页显示"已清空"但当前打开的会话消息还在内存里，用户以为没清掉（"清理缓存也有问题"的根因之一）
+  // 同步清空内存中的消息缓存
   try {
     const store = useConversationsStore()
     store.messagesByConv = {}
@@ -261,7 +261,7 @@ export const useConversationsStore = defineStore('conversations', {
         if (incomingFresh && !viewing && !s?.muted) {
           notifyIncomingMessage(message, s?.kind === 'system' ? t('sys.notice.title') : (s?.title || ''))
         }
-        if (this.activeId === message.conversationId && visible) {
+        if (viewing) {
           // 正开着且可见：本地红点不加，且必须把「已读」同步到服务端，
           s.unread = 0
           scheduleReadSync(message.conversationId, () => {
@@ -271,6 +271,10 @@ export const useConversationsStore = defineStore('conversations', {
           s.unread++
         }
       }
+    },
+
+    leaveConversation (id?: string) {
+      if (!id || this.activeId === id) this.activeId = ''
     },
 
     async openConversation (id: string, opts: { silent?: boolean } = {}) {
@@ -338,7 +342,7 @@ export const useConversationsStore = defineStore('conversations', {
           merged = merged.slice(-cap)
         }
         this.messagesByConv[id] = merged
-        // page<30 只在"确实翻到底"时才置 false：重连/重开补拉拉回最后一页不足 30 条，但用户此前已翻出更早历史（内存里有）时不能把「加载更早」按钮弄丢
+        // 只有确实拉到底时才标记没有更多历史，避免覆盖已有状态
         this.historyHasMore[id] = page.length === 30 || (this.historyHasMore[id] ?? false)
 
         scheduleMessagePersist(id)
@@ -467,6 +471,16 @@ export const useConversationsStore = defineStore('conversations', {
     },
     setPresence (userId: string, online: boolean) {
       this.presence[userId] = online
+    },
+
+    setPresenceSnapshot (snapshot: Record<string, boolean>) {
+      const next: Record<string, boolean> = {}
+      if (snapshot && typeof snapshot === 'object') {
+        for (const [uid, online] of Object.entries(snapshot)) {
+          if (uid) next[uid] = !!online
+        }
+      }
+      this.presence = next
     },
 
     applyNoticeConfirmed (groupId: string, payload: { userId: string, nickname: string, confirmedAt: string, confirmed: number, total: number }) {

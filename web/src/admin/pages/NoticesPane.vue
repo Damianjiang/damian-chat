@@ -2,16 +2,19 @@
 
 import { computed, onMounted, ref } from 'vue'
 
-import { createNotice, deleteNotice, getNotices, recallNotice, updateNotice, type SystemNoticeItem } from '../api'
+import { createNotice, deleteNotice, getNotices, getWelcomeNotice, recallNotice, saveWelcomeNotice, updateNotice, type SystemNoticeItem } from '../api'
 import { formatTime } from '../format'
 import { showToast, toastError } from '../toast'
 import { t } from '../i18n'
 
-import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
 
 const loading = ref(false)
 const publishing = ref(false)
+const welcomeEnabled = ref(false)
+const welcomeContent = ref('')
+const welcomeLoading = ref(false)
+const welcomeSaving = ref(false)
+const canSaveWelcome = computed(() => !welcomeEnabled.value || welcomeContent.value.trim().length > 0)
 const deleting = ref(false)
 const updating = ref(false)
 const recalling = ref(false)
@@ -40,6 +43,43 @@ async function load (): Promise<void> {
     toastError(err)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadWelcome (): Promise<void> {
+  welcomeLoading.value = true
+  try {
+    const res = await getWelcomeNotice()
+    welcomeEnabled.value = !!res.enabled
+    welcomeContent.value = res.content || ''
+  } catch (err) {
+    toastError(err)
+  } finally {
+    welcomeLoading.value = false
+  }
+}
+
+async function saveWelcome (): Promise<void> {
+  if (welcomeSaving.value) return
+  const text = welcomeContent.value.trim()
+  if (welcomeEnabled.value && !text) {
+    showToast(t('notices.welcomeRequired'), 'warning')
+    return
+  }
+  welcomeSaving.value = true
+  try {
+    const res = await saveWelcomeNotice(welcomeEnabled.value, text)
+    if (res.ok) {
+      welcomeEnabled.value = !!res.enabled
+      welcomeContent.value = res.content || ''
+      showToast(t('notices.welcomeSaved'), 'success')
+    } else {
+      showToast(res.error || t('notices.welcomeSaved'), 'error')
+    }
+  } catch (err) {
+    toastError(err)
+  } finally {
+    welcomeSaving.value = false
   }
 }
 
@@ -151,29 +191,54 @@ async function submitDelete (): Promise<void> {
   }
 }
 
-onMounted(() => { void load() })
+onMounted(() => { void load(); void loadWelcome() })
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('notices.title')">
-      <template #actions>
-        <v-btn variant="text" :loading="loading" @click="load">
-          {{ t('common.refresh') }}
-        </v-btn>
-      </template>
-    </PageHeader>
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('notices.title') }}</h1>
+      <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
+    </div>
 
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h2 class="card-head__title">{{ t('notices.composeTitle') }}</h2>
-      </div>
-      <div class="card-body">
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('notices.welcomeTitle') }}</v-card-title>
+      <v-card-text>
+        <div class="text-body-2 text-medium-emphasis mb-3">{{ t('notices.welcomeHint') }}</div>
+        <v-switch
+          v-model="welcomeEnabled"
+          color="primary"
+          density="compact"
+          hide-details
+          :label="t('notices.welcomeEnable')"
+          class="mb-3"
+          :disabled="welcomeLoading"
+        />
+        <v-textarea
+          v-model="welcomeContent"
+          :label="t('notices.welcomeLabel')"
+          :placeholder="t('notices.welcomePlaceholder')"
+          rows="3"
+          auto-grow
+          maxlength="2000"
+          counter="2000"
+          hide-details="auto"
+          class="mb-3"
+          :disabled="welcomeLoading"
+        />
+        <v-btn color="primary" variant="flat" :disabled="!canSaveWelcome" :loading="welcomeSaving" @click="saveWelcome">
+          {{ welcomeSaving ? t('notices.welcomeSaving') : t('notices.welcomeSave') }}
+        </v-btn>
+      </v-card-text>
+    </v-card>
+
+    <v-card variant="flat" class="mb-4">
+      <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('notices.composeTitle') }}</v-card-title>
+      <v-card-text>
         <v-textarea
           v-model="content"
           :label="t('notices.composeLabel')"
           :placeholder="t('notices.composePlaceholder')"
-          variant="outlined"
           rows="4"
           auto-grow
           maxlength="2000"
@@ -181,90 +246,65 @@ onMounted(() => { void load() })
           hide-details="auto"
           class="mb-3"
         />
-        <div class="notices-publish-row">
-          <v-btn
-            color="primary"
-            variant="flat"
-            :disabled="!canPublish"
-            :loading="publishing"
-            @click="publish"
-          >
-            {{ publishing ? t('notices.publishing') : t('notices.publish') }}
-          </v-btn>
-        </div>
-      </div>
+        <v-btn color="primary" variant="flat" :disabled="!canPublish" :loading="publishing" @click="publish">
+          {{ publishing ? t('notices.publishing') : t('notices.publish') }}
+        </v-btn>
+      </v-card-text>
     </v-card>
 
-    <v-card class="surface-card">
-      <div class="card-head">
-        <h2 class="card-head__title">
-          {{ t('notices.listTitle') }}
-          <span class="count-badge">{{ items.length }}</span>
-        </h2>
-      </div>
-      <div class="card-body">
-        <div v-if="loading && items.length === 0" class="boot-block">
+    <v-card variant="flat">
+      <v-card-title class="d-flex align-center ga-2 text-subtitle-1 font-weight-medium">
+        {{ t('notices.listTitle') }}
+        <v-chip size="x-small" variant="tonal" color="primary">{{ items.length }}</v-chip>
+      </v-card-title>
+      <v-card-text>
+        <div v-if="loading && items.length === 0" class="d-flex flex-column align-center justify-center ga-3 py-12">
           <v-progress-circular indeterminate color="primary" size="34" width="3" />
-          <span>{{ t('common.loading') }}</span>
+          <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
         </div>
-        <EmptyState v-else-if="items.length === 0" icon="mdi-bullhorn" :title="t('notices.empty')" :hint="t('notices.emptyHint')" />
-        <div v-else class="table-wrap">
-          <table class="admin-table admin-table--wide">
-            <thead>
-              <tr>
-                <th>{{ t('notices.col.time') }}</th>
-                <th>{{ t('notices.col.publisher') }}</th>
-                <th>{{ t('notices.col.content') }}</th>
-                <th>{{ t('common.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="n in items" :key="n.id" :class="{ 'notice-row--recalled': n.recalled }">
-                <td class="cell-nowrap mono" :data-label="t('notices.col.time')">{{ formatTime(n.ts) }}</td>
-                <td class="cell-nowrap" :data-label="t('notices.col.publisher')">{{ n.publisher || t('common.dash') }}</td>
-                <td class="cell-wrap notice-body" :data-label="t('notices.col.content')">
-                  <span v-if="n.recalled" class="notice-recalled-badge">{{ t('notices.recalledBadge') }}</span>
-                  <span :class="{ 'notice-recalled-text': n.recalled }">{{ n.content }}</span>
-                </td>
-                <td class="cell-actions" :data-label="t('common.actions')">
-                  <v-btn
-                    size="small"
-                    variant="text"
-                    color="primary"
-                    :disabled="!!n.recalled"
-                    @click="openEdit(n)"
-                  >
-                    {{ t('notices.edit') }}
-                  </v-btn>
-                  <v-btn
-                    size="small"
-                    variant="text"
-                    color="warning"
-                    :disabled="!!n.recalled"
-                    @click="askRecall(n)"
-                  >
-                    {{ t('notices.recall') }}
-                  </v-btn>
-                  <v-btn size="small" variant="text" color="error" @click="askDelete(n)">
-                    {{ t('common.delete') }}
-                  </v-btn>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <v-empty-state
+          v-else-if="items.length === 0"
+          class="py-8"
+          icon="mdi-bullhorn"
+          :title="t('notices.empty')"
+          :text="t('notices.emptyHint')"
+        />
+        <v-table v-else hover density="comfortable" class="text-body-2">
+          <thead>
+            <tr>
+              <th>{{ t('notices.col.time') }}</th>
+              <th>{{ t('notices.col.publisher') }}</th>
+              <th>{{ t('notices.col.content') }}</th>
+              <th>{{ t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="n in items" :key="n.id">
+              <td class="text-no-wrap">{{ formatTime(n.ts) }}</td>
+              <td class="text-no-wrap">{{ n.publisher || t('common.dash') }}</td>
+              <td style="white-space: pre-wrap">
+                <v-chip v-if="n.recalled" size="small" color="warning" variant="tonal" class="mr-2">{{ t('notices.recalledBadge') }}</v-chip>
+                <span :class="{ 'text-medium-emphasis text-decoration-line-through': n.recalled }">{{ n.content }}</span>
+              </td>
+              <td class="text-no-wrap">
+                <v-btn size="small" variant="text" color="primary" :disabled="!!n.recalled" @click="openEdit(n)">{{ t('notices.edit') }}</v-btn>
+                <v-btn size="small" variant="text" color="warning" :disabled="!!n.recalled" @click="askRecall(n)">{{ t('notices.recall') }}</v-btn>
+                <v-btn size="small" variant="text" color="error" @click="askDelete(n)">{{ t('common.delete') }}</v-btn>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
     </v-card>
 
-    <v-dialog v-model="editOpen" max-width="560px" class="admin-dialog">
+    <v-dialog v-model="editOpen" max-width="560">
       <v-card>
-        <v-card-title>{{ t('notices.editTitle') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('notices.editTitle') }}</v-card-title>
         <v-card-text>
           <v-textarea
             v-model="editContent"
             :label="t('notices.composeLabel')"
             :placeholder="t('notices.composePlaceholder')"
-            variant="outlined"
             rows="5"
             auto-grow
             maxlength="2000"
@@ -273,80 +313,37 @@ onMounted(() => { void load() })
           />
         </v-card-text>
         <v-card-actions>
-          <v-btn variant="text" :disabled="updating" @click="editOpen = false">
-            {{ t('common.cancel') }}
-          </v-btn>
-          <v-btn color="primary" :disabled="!canSaveEdit" :loading="updating" @click="submitEdit">
+          <v-btn variant="text" :disabled="updating" @click="editOpen = false">{{ t('common.cancel') }}</v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" :disabled="!canSaveEdit" :loading="updating" @click="submitEdit">
             {{ updating ? t('notices.editing') : t('notices.saveEdit') }}
           </v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="recallOpen" max-width="440px" class="admin-dialog">
+    <v-dialog v-model="recallOpen" max-width="440">
       <v-card>
-        <v-card-title>{{ t('notices.recallConfirmTitle') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('notices.recallConfirmTitle') }}</v-card-title>
         <v-card-text>{{ t('notices.recallConfirm') }}</v-card-text>
         <v-card-actions>
-          <v-btn variant="text" :disabled="recalling" @click="recallOpen = false">
-            {{ t('common.cancel') }}
-          </v-btn>
-          <v-btn color="warning" :loading="recalling" @click="submitRecall">{{ t('common.confirm') }}</v-btn>
+          <v-btn variant="text" :disabled="recalling" @click="recallOpen = false">{{ t('common.cancel') }}</v-btn>
+          <v-spacer />
+          <v-btn color="warning" variant="flat" :loading="recalling" @click="submitRecall">{{ t('common.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="confirmOpen" max-width="440px" class="admin-dialog">
+    <v-dialog v-model="confirmOpen" max-width="440">
       <v-card>
-        <v-card-title>{{ t('notices.deleteConfirmTitle') }}</v-card-title>
+        <v-card-title class="text-h6">{{ t('notices.deleteConfirmTitle') }}</v-card-title>
         <v-card-text>{{ t('notices.deleteConfirm') }}</v-card-text>
         <v-card-actions>
-          <v-btn variant="text" :disabled="deleting" @click="confirmOpen = false">
-            {{ t('common.cancel') }}
-          </v-btn>
-          <v-btn color="error" :loading="deleting" @click="submitDelete">{{ t('common.confirm') }}</v-btn>
+          <v-btn variant="text" :disabled="deleting" @click="confirmOpen = false">{{ t('common.cancel') }}</v-btn>
+          <v-spacer />
+          <v-btn color="error" variant="flat" :loading="deleting" @click="submitDelete">{{ t('common.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
   </div>
 </template>
-
-<style scoped>
-.notice-body {
-  white-space: pre-wrap;
-  line-height: 1.55;
-}
-
-.notice-recalled-badge {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: rgb(var(--v-theme-error));
-  background: rgba(var(--v-theme-error), 0.1);
-  vertical-align: middle;
-}
-
-.notice-recalled-text {
-  color: rgba(var(--v-theme-on-surface), 0.55);
-  text-decoration: line-through;
-  text-decoration-thickness: 1px;
-}
-
-.notice-row--recalled {
-  opacity: 0.82;
-}
-
-.notices-publish-row {
-  display: flex;
-  justify-content: flex-end;
-}
-
-@media (max-width: 600px) {
-  .notices-publish-row .v-btn {
-    width: 100%;
-  }
-}
-</style>

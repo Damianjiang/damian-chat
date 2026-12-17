@@ -4,7 +4,7 @@
     <div class="wx-pane-bar wx-chat-bar">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
 
-      <span v-if="!isMobile && isSystem" class="wx-sys-chat-avatar mr-2">
+      <span v-if="isSystem" class="wx-sys-chat-avatar mr-2" :class="{ 'ml-1': isMobile }">
         <v-icon color="white" icon="mdi-bullhorn" size="17" />
       </span>
 
@@ -70,19 +70,28 @@
       <v-btn :disabled="selectedIds.size === 0" size="small" variant="text" @click="batchDelete">{{ t('common.delete') }}</v-btn>
     </div>
 
-    <v-text-field
-      v-if="searchOn"
-      v-model="searchKw"
-      autofocus
-      class="wx-search-bar mx-2 my-1"
-      clearable
-      density="compact"
-      hide-details
-      :placeholder="t('chat.search.ph')"
-      prepend-inner-icon="mdi-magnify"
-      variant="solo"
-      @keydown.esc="closeSearch"
-    />
+    <div v-if="searchOn" class="wx-search-row mx-2 my-1 d-flex align-center ga-1">
+      <v-text-field
+        v-model="searchKw"
+        autofocus
+        class="wx-search-bar flex-grow-1"
+        clearable
+        density="compact"
+        hide-details
+        :placeholder="t('chat.search.ph')"
+        prepend-inner-icon="mdi-magnify"
+        variant="solo"
+        @keydown.esc="closeSearch"
+      />
+      <v-btn
+        icon="mdi-close"
+        size="small"
+        variant="text"
+        :aria-label="t('common.close')"
+        :title="t('common.close')"
+        @click="closeSearch"
+      />
+    </div>
 
     <v-navigation-drawer
       v-if="showMembers && isGroup"
@@ -1346,6 +1355,15 @@
   document.addEventListener('visibilitychange', onVisible)
   onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
 
+  // 离开聊天详情后立刻解除“正在查看”，否则后台新消息会被误判为已读、首页和会话不亮红点
+  let openedConvId = ''
+  let unmounted = false
+  watch(() => route.name, (name) => {
+    if (name !== 'chat-detail' && openedConvId && store.activeId === openedConvId) {
+      store.leaveConversation(openedConvId)
+    }
+  })
+
   // 切会话竞态守卫：A→B 快速导航时两个 watcher 并发执行，若 A 的 openConversation 后完成会把 activeId 覆盖回 A —— 用令牌让过期运行直接退出
   let convSwitchSeq = 0
   watch(() => route.params.id, async () => {
@@ -1373,7 +1391,8 @@
     await store.loadSessions().catch(() => {})
     await loadGroup()
     await loadNames()
-    if (seq !== convSwitchSeq) return
+    if (seq !== convSwitchSeq || unmounted) return
+    openedConvId = convId.value
     try {
       await store.openConversation(convId.value)
     } finally {
@@ -1396,11 +1415,13 @@
 
     await store.loadSessions().catch(() => {})
     await Promise.all([loadGroup(), loadNames()])
+    if (unmounted) return
 
     if (isGroup.value) {
       usePollsStore().load(convId.value)
       useSolitairesStore().load(convId.value)
     }
+    openedConvId = convId.value
     try {
       await store.openConversation(convId.value)
     } finally {
@@ -1435,6 +1456,10 @@
   }
 
   onBeforeUnmount(() => {
+    unmounted = true
+    if (openedConvId && store.activeId === openedConvId) {
+      store.leaveConversation(openedConvId)
+    }
     if (scrollRaf) {
       cancelAnimationFrame(scrollRaf)
       scrollRaf = 0

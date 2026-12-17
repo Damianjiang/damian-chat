@@ -22,16 +22,25 @@ export const useContactsStore = defineStore('contacts', {
   actions: {
     async load (keyword?: string) {
       this.keyword = keyword ?? ''
-      const res = await api.get('/contacts', { params: { keyword } })
-      this.items = res.data
+      const res = await api.get('/contacts', { params: { keyword: keyword || undefined, _t: Date.now() } })
+      this.items = Array.isArray(res.data) ? [...res.data] : []
+      if (!keyword) {
+        const conv = useConversationsStore()
+        const snap: Record<string, boolean> = { ...conv.presence }
+        for (const c of this.items) {
+          const uid = c.user?.id
+          if (uid) snap[uid] = !!c.user?.online && !c.blocked
+        }
+        conv.setPresenceSnapshot(snap)
+      }
     },
     async loadIndex () {
-      const res = await api.get('/contacts/index')
-      this.indexData = res.data
+      const res = await api.get('/contacts/index', { params: { _t: Date.now() } })
+      this.indexData = res.data && typeof res.data === 'object' ? { ...res.data } : {}
     },
     async loadRequests () {
-      const res = await api.get('/contacts/requests')
-      this.requests = res.data
+      const res = await api.get('/contacts/requests', { params: { _t: Date.now() } })
+      this.requests = Array.isArray(res.data) ? [...res.data] : []
     },
 
     applyIncomingRequest (payload: { id: string, from: { id: string, nickname: string }, message: string }) {
@@ -99,8 +108,8 @@ export const useContactsStore = defineStore('contacts', {
       await conv.loadSessions().catch(() => {})
     },
     async loadGroups () {
-      const res = await api.get('/groups')
-      this.groups = res.data
+      const res = await api.get('/groups', { params: { _t: Date.now() } })
+      this.groups = Array.isArray(res.data) ? [...res.data] : []
     },
     async createGroup (name: string, memberIds: string[], notice?: string) {
       const res = await api.post('/groups', { name, memberIds, notice })

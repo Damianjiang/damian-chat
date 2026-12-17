@@ -25,7 +25,7 @@ func main() {
 		os.Exit(runGuiSetSuperAdmin())
 	}
 	log.SetFlags(log.LstdFlags)
-	wd, _ := os.Getwd()
+	wd := workingDir()
 
 	webRoot := os.Getenv("WX_WEBROOT")
 	if webRoot == "" {
@@ -42,6 +42,7 @@ func main() {
 
 	app.Sec = LoadSecuritySettings()
 	app.GroupCfg = LoadGroupConfig()
+	app.Welcome = NewWelcomeNoticeStore()
 	app.Log = NewLogService(wd)
 	app.AdminKey = adminKey()
 	_ = jwtSecretKey()
@@ -146,6 +147,7 @@ func main() {
 	h = mwRequestHeaderGuard(false, h)
 	h = mwBodyLimit(h)
 	h = recoverMW(app, h)
+	h = mwScriptGuard(app, h)
 	h = mwTrafficFirewall(app, h)
 	h = mwSameOriginGuard(h)
 	h = mwCORS(h)
@@ -157,11 +159,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("监听 %s 失败：%v", addr, err)
 	}
+	ln = newConnLimitListener(ln, envInt("WX_MAX_CONNS", 4096), envInt("WX_MAX_CONNS_PER_IP", 96))
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		// 请求体读取总时限（防慢速请求体 Slowloris 长期占用连接；WebSocket 升级后会自行重设读写 deadline）。
-		ReadTimeout:    15 * time.Minute,
+		ReadTimeout:    3 * time.Minute,
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 64 << 10,
 	}
@@ -172,6 +175,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("管理后台监听 %s 失败：%v", adminAddr, err)
 	}
+	adminLn = newConnLimitListener(adminLn, 256, 0)
 	adminSrv := newAdminServer(app, adminWebPath)
 
 	go backgroundMaintenance(app)

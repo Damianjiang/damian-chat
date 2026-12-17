@@ -2,7 +2,6 @@ import { createApp } from 'vue'
 
 import App from './AdminApp.vue'
 import vuetify from './vuetify'
-import './theme.css'
 import { applyInitialLocale, t } from './i18n'
 import { applyInitialTheme } from './theme'
 

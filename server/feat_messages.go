@@ -56,6 +56,7 @@ func copyMessage(m *Message) Message {
 		PatTarget:      m.PatTarget,
 		ClientMsgId:    m.ClientMsgId,
 		Publisher:      m.Publisher,
+		TargetUserId:   m.TargetUserId,
 		Recalled:       m.Recalled,
 		CreatedAt:      m.CreatedAt,
 	}
@@ -93,6 +94,15 @@ func (a *App) handleMessageHistory(w http.ResponseWriter, r *http.Request) {
 		a.Store.EnsureSystemConversationLocked()
 	}
 	list := a.Store.MessagesOf(convId)
+	if convId == systemNoticeConvID {
+		visible := make([]*Message, 0, len(list))
+		for _, m := range list {
+			if !m.Recalled && messageVisibleToUser(m, me) {
+				visible = append(visible, m)
+			}
+		}
+		list = visible
+	}
 
 	var watermark Time
 	if conv0, ok := a.Store.Conversations[convId]; ok && (conv0.Kind == "private" || conv0.Kind == "system") {
@@ -124,7 +134,7 @@ func (a *App) handleMessageHistory(w http.ResponseWriter, r *http.Request) {
 
 	// 游标定位：优先按消息指针/Id 精确定位（时间戳同精度重复时不至于分页错位），找不到再按时间兜底。
 	before := a.Store.GetMessageById(beforeId)
-	if before == nil || before.ConversationId != convId {
+	if before == nil || before.ConversationId != convId || !messageVisibleToUser(before, me) {
 		ok(w, []Message{})
 		return
 	}

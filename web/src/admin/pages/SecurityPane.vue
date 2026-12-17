@@ -3,10 +3,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 
 import { localizedOptions, t } from '../i18n'
-import { getSecurity, putSecurity, type SecurityConfig } from '../api'
+import { getSecurity, putSecurity, sendTestEmail, type SecurityConfig } from '../api'
 import { showToast, toastError } from '../toast'
-import PageHeader from '../components/PageHeader.vue'
-import SaveBar from '../components/SaveBar.vue'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -32,6 +30,7 @@ const form = reactive<SecurityForm>({
   fwBanMinutes: 30,
   floodMessagesPerMinute: 20,
   registerMode: 'direct',
+  blockTempEmail: true,
   wxIdChangeCooldownDays: 30,
   smtpHost: '',
   smtpPort: 465,
@@ -45,6 +44,21 @@ const form = reactive<SecurityForm>({
 
 const registerKey = ref('')
 const clearRegisterKey = ref(false)
+const testingMail = ref(false)
+const testTo = ref('')
+
+async function sendTest (): Promise<void> {
+  if (!canTestMail.value || testingMail.value) return
+  testingMail.value = true
+  try {
+    const res = await sendTestEmail(testTo.value.trim())
+    showToast(t('security.testEmailSent').replace('{to}', res.to))
+  } catch (err) {
+    toastError(err)
+  } finally {
+    testingMail.value = false
+  }
+}
 
 const fwBytesMb = ref(1)
 
@@ -67,6 +81,7 @@ function serialize (): string {
     fwBanMinutes: Number(form.fwBanMinutes),
     floodMessagesPerMinute: Number(form.floodMessagesPerMinute),
     registerMode: form.registerMode,
+    blockTempEmail: form.blockTempEmail,
     wxIdChangeCooldownDays: Number(form.wxIdChangeCooldownDays),
     smtpHost: form.smtpHost.trim(),
     smtpPort: Number(form.smtpPort),
@@ -79,6 +94,12 @@ function serialize (): string {
 }
 
 const dirty = computed(() => booted.value && serialize() !== snapshot.value)
+const canTestMail = computed(() => !saving.value && !dirty.value && !!form.hasPass && !!form.smtpUser)
+const testMailHint = computed(() => {
+  if (dirty.value) return t('security.testEmailNeedSave')
+  if (!form.hasPass || !form.smtpUser) return t('security.testEmailNeedConfig')
+  return t('security.testEmailHint')
+})
 
 function syncForm (cfg: SecurityConfig): void {
   Object.assign(form, cfg)
@@ -128,6 +149,7 @@ async function save (): Promise<boolean> {
       fwBanMinutes: Number(form.fwBanMinutes),
       floodMessagesPerMinute: Number(form.floodMessagesPerMinute),
       registerMode: form.registerMode,
+      blockTempEmail: form.blockTempEmail,
       wxIdChangeCooldownDays: Number(form.wxIdChangeCooldownDays),
       smtpHost: form.smtpHost.trim(),
       smtpPort: Number(form.smtpPort),
@@ -162,33 +184,23 @@ onMounted(() => { void load() })
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="t('security.title')">
-      <template #actions>
-        <v-btn
-          variant="text"
-          :loading="loading"
-          @click="load"
-        >
-          {{ t('common.refresh') }}
-        </v-btn>
-        </template>
-    </PageHeader>
-
-    <div v-if="!booted" class="boot-block">
-      <v-progress-circular indeterminate color="primary" size="32" width="3" />
-      <span>{{ t('common.loading') }}</span>
+  <div>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h1 class="text-h5 font-weight-medium">{{ t('security.title') }}</h1>
+      <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
     </div>
 
-    <template v-else>
+    <v-sheet v-if="!booted" color="transparent" class="d-flex flex-column align-center justify-center ga-3 py-12">
+      <v-progress-circular indeterminate color="primary" size="32" width="3" />
+      <span class="text-medium-emphasis">{{ t('common.loading') }}</span>
+    </v-sheet>
 
-      <v-card class="surface-card">
-        <div class="card-head">
-          <h3 class="card-head__title">{{ t('security.group.register') }}</h3>
-        </div>
-        <div class="card-body">
-          <div class="field-grid">
-            <template v-if="form.registerMode !== 'email'">
+    <template v-else>
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.register') }}</v-card-title>
+        <v-card-text>
+          <v-row dense>
+            <v-col v-if="form.registerMode !== 'email'" cols="12" md="6">
               <v-text-field
                 v-model="registerKey"
                 :label="form.hasRegisterKey ? t('security.registerKeySaved') : t('security.registerKey')"
@@ -197,180 +209,149 @@ onMounted(() => { void load() })
                 type="password"
                 autocomplete="new-password"
               />
-              <v-checkbox
-                v-if="form.hasRegisterKey"
-                v-model="clearRegisterKey"
-                :label="t('security.clearRegisterKey')"
+              <v-checkbox v-if="form.hasRegisterKey" v-model="clearRegisterKey" :label="t('security.clearRegisterKey')" hide-details />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-select
+                v-model="form.registerMode"
+                :label="t('security.registerModeLabel')"
+                :items="registerModeItems"
+                item-title="title"
+                item-value="value"
+                :hint="form.registerMode === 'email' ? t('security.registerMode.emailHint') : undefined"
+                persistent-hint
               />
-            </template>
-            <v-select
-              v-model="form.registerMode"
-              :label="t('security.registerModeLabel')"
-              :items="registerModeItems"
-              item-title="title"
-              item-value="value"
-            />
-            <div v-if="form.registerMode === 'email'" class="form-hint">
-              {{ t('security.registerMode.emailHint') }}
-            </div>
-            <div class="switch-tile switch-tile--locked">
-              <v-icon icon="mdi-check-circle-outline" size="20" color="primary" />
-              <div class="switch-tile__text">
-                <div class="switch-tile__title">{{ t('security.enableCaptcha') }}</div>
-                <div class="form-hint">{{ t('security.forceOnHint') }}</div>
-              </div>
-            </div>
-            <div class="switch-tile switch-tile--locked">
-              <v-icon icon="mdi-check-circle-outline" size="20" color="primary" />
-              <div class="switch-tile__text">
-                <div class="switch-tile__title">{{ t('security.enableSlider') }}</div>
-                <div class="form-hint">{{ t('security.forceOnHint') }}</div>
-              </div>
-            </div>
-            <v-text-field
-              v-model.number="form.wxIdChangeCooldownDays"
-              :label="t('security.cooldownLabel')"
-              :hint="t('security.cooldownHint')"
-              persistent-hint
-              type="number"
-              min="0"
-              max="3650"
-            />
-          </div>
-        </div>
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-checkbox
+                v-model="form.blockTempEmail"
+                :label="t('security.blockTempEmail')"
+                :messages="t('security.blockTempEmailHint')"
+                hide-details="auto"
+              />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-switch :model-value="true" disabled :label="t('security.enableCaptcha')" :messages="t('security.forceOnHint')" hide-details="auto" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-switch :model-value="true" disabled :label="t('security.enableSlider')" :messages="t('security.forceOnHint')" hide-details="auto" />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model.number="form.wxIdChangeCooldownDays"
+                :label="t('security.cooldownLabel')"
+                :hint="t('security.cooldownHint')"
+                persistent-hint
+                type="number"
+                min="0"
+                max="3650"
+              />
+            </v-col>
+          </v-row>
+        </v-card-text>
       </v-card>
 
-      <v-card class="surface-card">
-        <div class="card-head">
-          <h3 class="card-head__title">{{ t('security.group.login') }}</h3>
-        </div>
-        <div class="card-body">
-          <div class="field-grid field-grid--tight">
-            <v-text-field
-              v-model.number="form.maxLoginAttempts"
-              :label="t('security.maxLoginAttempts')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.lockoutMinutes"
-              :label="t('security.lockoutMinutes')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.authPerMinute"
-              :label="t('security.authPerMinute')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.apiPerMinute"
-              :label="t('security.apiPerMinute')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.floodMessagesPerMinute"
-              :label="t('security.floodMessagesPerMinute')"
-              type="number"
-              min="0"
-            />
-          </div>
-        </div>
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.login') }}</v-card-title>
+        <v-card-text>
+          <v-row dense>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.maxLoginAttempts" :label="t('security.maxLoginAttempts')" type="number" min="0" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.lockoutMinutes" :label="t('security.lockoutMinutes')" type="number" min="0" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.authPerMinute" :label="t('security.authPerMinute')" type="number" min="0" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.apiPerMinute" :label="t('security.apiPerMinute')" type="number" min="0" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.floodMessagesPerMinute" :label="t('security.floodMessagesPerMinute')" type="number" min="0" /></v-col>
+          </v-row>
+        </v-card-text>
       </v-card>
 
-      <v-card class="surface-card">
-        <div class="card-head">
-          <h3 class="card-head__title">{{ t('security.group.firewall') }}</h3>
-        </div>
-        <div class="card-body">
-          <div class="field-grid field-grid--tight">
-            <v-text-field
-              v-model.number="form.fwRequestsPerMinute"
-              :label="t('security.fwRequestsPerMinute')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.fwMaxConcurrent"
-              :label="t('security.fwMaxConcurrent')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="fwBytesMb"
-              :label="t('security.fwBytesMb')"
-              type="number"
-              min="1"
-            />
-            <v-text-field
-              v-model.number="form.fwBanThreshold"
-              :label="t('security.fwBanThreshold')"
-              type="number"
-              min="0"
-            />
-            <v-text-field
-              v-model.number="form.fwBanMinutes"
-              :label="t('security.fwBanMinutes')"
-              type="number"
-              min="0"
-            />
-          </div>
-        </div>
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.firewall') }}</v-card-title>
+        <v-card-text>
+          <v-row dense>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.fwRequestsPerMinute" :label="t('security.fwRequestsPerMinute')" type="number" min="0" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.fwMaxConcurrent" :label="t('security.fwMaxConcurrent')" type="number" min="0" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="fwBytesMb" :label="t('security.fwBytesMb')" type="number" min="1" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.fwBanThreshold" :label="t('security.fwBanThreshold')" type="number" min="0" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="form.fwBanMinutes" :label="t('security.fwBanMinutes')" type="number" min="0" /></v-col>
+          </v-row>
+        </v-card-text>
       </v-card>
 
-      <v-card class="surface-card">
-        <div class="card-head">
-          <h3 class="card-head__title">{{ t('security.group.smtp') }}</h3>
-        </div>
-        <div class="card-body">
-          <div class="field-grid">
-            <v-text-field
-              v-model="form.smtpHost"
-              :label="t('security.smtpHost')"
-              autocomplete="off"
-            />
-            <v-text-field
-              v-model.number="form.smtpPort"
-              :label="t('security.smtpPort')"
-              type="number"
-              min="1"
-            />
-            <div class="switch-tile">
-              <v-switch v-model="form.smtpSsl" :label="t('security.smtpSsl')" />
-            </div>
-            <v-text-field
-              v-model="form.smtpUser"
-              :label="t('security.smtpUser')"
-              autocomplete="off"
-            />
-            <v-text-field
-              v-model="form.smtpFrom"
-              :label="t('security.smtpFrom')"
-              autocomplete="off"
-            />
-            <v-text-field
-              v-model="form.smtpPass"
-              :label="form.hasPass ? t('security.smtpPassSaved') : t('security.smtpPass')"
-              type="password"
-              autocomplete="new-password"
-            />
-            <v-checkbox v-model="clearPass" :label="t('security.clearPass')" />
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.smtp') }}</v-card-title>
+        <v-card-text>
+          <div class="text-body-2 text-medium-emphasis mb-3">{{ t('security.qqMailHint') }}</div>
+          <v-alert
+            v-if="booted && form.smtpUser && !form.hasPass && !dirty"
+            class="mb-3"
+            density="compact"
+            type="warning"
+            variant="tonal"
+          >
+            {{ t('security.smtpPassMissing') }}
+          </v-alert>
+          <v-row dense>
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model="form.smtpUser"
+                :label="t('security.smtpUser')"
+                placeholder="example@qq.com"
+                autocomplete="off"
+                type="email"
+              />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model="form.smtpPass"
+                :label="form.hasPass ? t('security.smtpPassSaved') : t('security.smtpPass')"
+                type="password"
+                autocomplete="new-password"
+              />
+              <v-checkbox v-model="clearPass" :label="t('security.clearPass')" hide-details />
+            </v-col>
+          </v-row>
+          <v-row dense class="mt-1" align="center">
+            <v-col cols="12" md="8">
+              <v-text-field
+                v-model="testTo"
+                :label="t('security.testEmailTo')"
+                placeholder="example@qq.com"
+                type="email"
+                autocomplete="off"
+                hide-details
+                :disabled="testingMail"
+              />
+            </v-col>
+            <v-col cols="12" md="4">
+              <v-btn
+                block
+                color="primary"
+                variant="tonal"
+                :loading="testingMail"
+                :disabled="!canTestMail || testingMail"
+                @click="sendTest"
+              >
+                {{ testingMail ? t('security.testEmailSending') : t('security.testEmailSend') }}
+              </v-btn>
+            </v-col>
+          </v-row>
+          <div class="text-caption mt-2" :class="dirty ? 'text-warning' : 'text-medium-emphasis'">{{ testMailHint }}</div>
+          <div class="text-caption text-medium-emphasis mt-2">
+            {{ t('security.configFile') }}: {{ form.file || t('common.dash') }}
           </div>
-          <div class="form-hint mt-3">
-            {{ t('security.configFile') }}: <span class="mono">{{ form.file || t('common.dash') }}</span>
-          </div>
-        </div>
+        </v-card-text>
       </v-card>
 
-      <SaveBar
-        :dirty="dirty"
-        :saving="saving"
-        :disabled="!booted || loading"
-        @save="save"
-        @discard="discard"
-      />
+      <v-sheet color="surface-variant" rounded="lg" class="d-flex flex-wrap align-center ga-3 pa-3">
+        <v-chip :color="dirty ? 'warning' : undefined" :variant="dirty ? 'tonal' : 'text'" size="small">
+          {{ dirty ? t('common.saveBar.dirty') : t('common.saveBar.clean') }}
+        </v-chip>
+        <v-spacer />
+        <v-btn v-if="dirty" variant="text" :disabled="saving" @click="discard">{{ t('common.saveBar.discard') }}</v-btn>
+        <v-btn color="primary" variant="flat" :loading="saving" :disabled="!booted || loading || (!dirty && !saving)" @click="save">
+          {{ saving ? t('common.saveBar.saving') : t('common.saveBar.save') }}
+        </v-btn>
+      </v-sheet>
     </template>
   </div>
 </template>

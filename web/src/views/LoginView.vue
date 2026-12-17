@@ -1,70 +1,61 @@
 <template>
-  <v-container class="wx-login-page" :class="{ 'wx-perf': !fx.ripple }" fluid>
-
-    <div class="wx-login-bg">
-
-      <div class="wx-ms-bg" :style="bgStyle" aria-hidden="true"></div>
-      <login-ripple-bg v-if="bgMode === 'ripple' && fx.ripple" :color="bgRipple" />
-    </div>
-
-    <div class="wx-login-head">
+  <v-sheet class="login-page min-vh-100 d-flex flex-column" :style="bgStyle">
+    <div class="d-flex justify-end align-center flex-wrap ga-2 pa-3">
       <v-menu :close-on-content-click="false" location="bottom end">
         <template #activator="{ props }">
-          <v-btn v-bind="props" density="comfortable" size="small" variant="tonal">
+          <v-btn v-bind="props" size="small" variant="tonal">
             <v-icon icon="mdi-web" size="18" class="mr-1" />
             <span class="text-body-2">{{ langLabel }}</span>
           </v-btn>
         </template>
-        <v-card width="176">
-          <v-list density="compact" lines="one" nav>
-            <v-list-item
-              v-for="opt in langOptions"
-              :key="opt.value"
-              :active="langValue === opt.value"
-              :active-color="'primary'"
-              @click="setLang(opt.value)"
-            >
-              <v-list-item-title>{{ opt.label }}</v-list-item-title>
-            </v-list-item>
-          </v-list>
-        </v-card>
+        <v-list density="compact" lines="one" nav min-width="176">
+          <v-list-item
+            v-for="opt in langOptions"
+            :key="opt.value"
+            :active="langValue === opt.value"
+            active-color="primary"
+            @click="setLang(opt.value)"
+          >
+            <v-list-item-title>{{ opt.label }}</v-list-item-title>
+          </v-list-item>
+        </v-list>
       </v-menu>
+
       <v-chip
         v-if="appVersion"
-        class="wx-login-version"
-        density="comfortable"
         size="small"
         variant="tonal"
         :title="t('settings.about')"
         @click="router.push({ name: 'about' })"
       >v{{ appVersion }}</v-chip>
+
       <v-menu :close-on-content-click="false" location="bottom end">
         <template #activator="{ props }">
-          <v-btn v-bind="props" density="comfortable" icon="mdi-tune" size="small" :title="t('login.personalize')" variant="tonal" />
+          <v-btn v-bind="props" icon="mdi-tune" size="small" :title="t('login.personalize')" variant="tonal" />
         </template>
-        <v-card width="264">
-          <v-card-title class="text-body-medium pb-0">{{ t('login.personalize') }}</v-card-title>
+        <v-card width="280">
+          <v-card-title class="text-subtitle-2 font-weight-medium pb-0">{{ t('login.personalize') }}</v-card-title>
           <v-card-text>
-            <div class="text-body-small text-medium-emphasis mb-1">{{ t('login.personalize.theme') }}</div>
-            <div class="wx-swatches">
-              <button
+            <div class="text-caption text-medium-emphasis mb-2">{{ t('login.personalize.theme') }}</div>
+            <div class="d-flex flex-wrap ga-2 mb-3">
+              <v-btn
                 v-for="p in theme.presets"
                 :key="p.id"
+                icon
+                size="small"
+                :variant="p.id === theme.themeId ? 'flat' : 'outlined'"
                 :style="{ background: p.primary }"
                 :title="t('theme.' + p.id)"
-                class="wx-swatch"
-                :class="{ 'wx-swatch-active': p.id === theme.themeId }"
-                type="button"
                 @click="theme.setTheme(p.id)"
               />
             </div>
 
-            <div class="text-body-small text-medium-emphasis my-2">{{ t('login.personalize.dark') }}</div>
+            <div class="text-caption text-medium-emphasis mb-2">{{ t('login.personalize.dark') }}</div>
             <v-btn-toggle
               :model-value="theme.mode"
-              class="wx-mode-toggle"
               density="compact"
               mandatory
+              class="mb-3"
               @update:model-value="(v: any) => theme.setMode(v)"
             >
               <v-btn value="light">{{ t('login.mode.light') }}</v-btn>
@@ -72,270 +63,307 @@
               <v-btn value="system">{{ t('login.mode.system') }}</v-btn>
             </v-btn-toggle>
 
-            <div class="text-body-small text-medium-emphasis my-2">{{ t('login.personalize.font') }}</div>
-            <v-btn-group class="wx-font-group" density="compact">
+            <div class="text-caption text-medium-emphasis mb-2">{{ t('login.personalize.font') }}</div>
+            <v-btn-group density="compact" class="mb-3">
               <v-btn
                 v-for="f in fontOpts"
                 :key="f.level"
                 :value="f.level"
                 size="x-small"
-                :class="{ 'wx-font-active': f.level === fontLevel }"
+                :variant="f.level === fontLevel ? 'flat' : 'text'"
                 @click="applyFont(f.level)"
               >{{ f.label }}</v-btn>
             </v-btn-group>
 
-            <div class="text-body-small text-medium-emphasis my-2">{{ t('login.personalize.ripple') }}</div>
-            <div class="d-flex align-center gap-2">
-              <v-switch
-                v-model="fx.ripple"
-                color="primary"
-                density="compact"
-                hide-details
-                @update:model-value="toggleRipple"
-              />
-              <span class="text-caption text-medium-emphasis">{{ t('login.personalize.ripple.desc') }}</span>
-            </div>
           </v-card-text>
         </v-card>
       </v-menu>
     </div>
 
-    <div class="wx-3d">
-      <v-sheet class="wx-login-card mx-auto">
-
-      <div class="wx-ms-card">
-
-        <div class="wx-ms-brand">
-          <img class="wx-ms-brand-logo" src="/icon-192.png" alt="Damian Chat" />
-          <div class="wx-ms-brand-text">
-            <div class="wx-ms-brand-name">{{ t('login.brand') }}</div>
-            <div class="wx-ms-brand-sub">{{ t('login.brand.sub') }}</div>
+    <v-container class="flex-grow-1 d-flex align-center justify-center py-6">
+      <v-card max-width="420" width="100%" elevation="2" rounded="lg">
+        <v-card-text class="pa-6">
+          <div class="d-flex align-center ga-3 mb-5">
+            <v-avatar rounded="lg" size="52">
+              <v-img src="/icon-192.png" alt="Damian Chat" cover />
+            </v-avatar>
+            <div>
+              <div class="text-h6 font-weight-medium">{{ t('login.brand') }}</div>
+              <div class="text-body-2 text-medium-emphasis">{{ t('login.brand.sub') }}</div>
+            </div>
           </div>
-        </div>
 
-        <div class="wx-ms-panel">
-          <div class="wx-login-form">
-          <v-window v-model="tab" class="wx-ms-window">
+          <v-window v-model="tab">
+            <v-window-item value="login">
+              <div class="d-flex ga-2 mb-3">
+                <v-btn
+                  class="flex-grow-1"
+                  size="small"
+                  color="primary"
+                  :variant="loginMethod === 'password' ? 'flat' : 'tonal'"
+                  @click="setLoginMethod('password')"
+                >{{ t('login.method.password') }}</v-btn>
+                <v-btn
+                  class="flex-grow-1"
+                  size="small"
+                  color="primary"
+                  :disabled="!smtpReady"
+                  :variant="loginMethod === 'email' ? 'flat' : 'tonal'"
+                  @click="setLoginMethod('email')"
+                >{{ t('login.method.email') }}</v-btn>
+              </div>
+              <div v-if="policyLoaded && !smtpReady" class="text-caption text-medium-emphasis mb-2">{{ t('login.email.unavailable') }}</div>
 
-          <v-window-item value="login">
-            <v-text-field
-              v-model="account"
-              autocomplete="username"
-              :label="t('login.account')"
-              :placeholder="t('login.account.ph')"
-              prepend-inner-icon="mdi-account-outline"
-            />
+              <v-fade-transition mode="out-in">
+                <div v-if="loginMethod === 'password'" key="password">
+                  <v-text-field
+                    v-model="account"
+                    autocomplete="username"
+                    class="mb-2"
+                    :label="t('login.account')"
+                    :placeholder="t('login.account.ph')"
+                    prepend-inner-icon="mdi-account-outline"
+                  />
+                  <v-text-field
+                    v-model="password"
+                    autocomplete="current-password"
+                    class="mb-2"
+                    :label="t('login.password')"
+                    :placeholder="t('login.password.ph')"
+                    prepend-inner-icon="mdi-lock-outline"
+                    type="password"
+                    @keyup.enter="submit"
+                  />
+                </div>
+                <div v-else key="email">
+                  <v-text-field
+                    v-model="loginEmail"
+                    autocomplete="email"
+                    class="mb-2"
+                    :error="loginEmail.length > 0 && !loginEmailValid"
+                    :error-messages="loginEmail.length > 0 && !loginEmailValid ? [t('login.email.invalid')] : []"
+                    :label="t('login.email')"
+                    :placeholder="t('login.email.ph')"
+                    prepend-inner-icon="mdi-email-outline"
+                    type="email"
+                    @keyup.enter="submit"
+                  />
+                  <div class="d-flex align-center ga-2 mb-1">
+                    <v-text-field
+                      v-model="loginCode"
+                      autocomplete="one-time-code"
+                      class="flex-grow-1"
+                      maxlength="6"
+                      :label="t('login.email.code')"
+                      :placeholder="t('login.email.code.ph')"
+                      prepend-inner-icon="mdi-shield-lock-outline"
+                      @keyup.enter="submit"
+                    />
+                    <v-btn
+                      :disabled="!smtpReady || !loginEmailValid || loginCodeLeft > 0"
+                      :loading="loginCodeSending"
+                      variant="tonal"
+                      @click="sendLoginEmailCode"
+                    >{{ loginCodeLeft > 0 ? t('login.reg.code.resend', { n: loginCodeLeft }) : t('login.reg.code.send') }}</v-btn>
+                  </div>
+                  <div class="text-caption text-medium-emphasis mb-2">{{ t('login.email.hint') }}</div>
+                </div>
+              </v-fade-transition>
 
-            <v-text-field
-              v-model="password"
-              autocomplete="current-password"
-              :label="t('login.password')"
-              :placeholder="t('login.password.ph')"
-              prepend-inner-icon="mdi-lock-outline"
-              type="password"
-              @keyup.enter="submit"
-            />
+              <div v-if="captchaRequired" class="d-flex align-center ga-2 mb-2">
+                <v-text-field
+                  v-model="captchaInput"
+                  class="flex-grow-1"
+                  density="compact"
+                  hide-details
+                  :label="t('login.captcha')"
+                  :placeholder="t('login.captcha.ph')"
+                  @keyup.enter="submit"
+                />
+                <v-sheet
+                  border
+                  rounded="lg"
+                  width="120"
+                  height="48"
+                  class="d-flex align-center justify-center overflow-hidden flex-shrink-0"
+                  :title="t('login.captcha.refresh')"
+                  @click="refreshCaptcha"
+                >
+                  <v-img v-if="captchaImage" :alt="t('login.captcha')" :src="captchaImage" width="120" height="48" cover />
+                  <v-icon v-else icon="mdi-reload" />
+                </v-sheet>
+              </div>
+            </v-window-item>
 
-            <div v-if="captchaRequired" class="d-flex align-center gap-2 mb-2">
-              <v-text-field
-                v-model="captchaInput"
-                class="flex-grow-1"
+            <v-window-item value="register">
+              <v-alert
+                v-if="policyLoaded && !registerOpen"
+                class="mb-3"
                 density="compact"
-                hide-details
-                :label="t('login.captcha')"
-                :placeholder="t('login.captcha.ph')"
+                :text="emailRegister ? t('login.reg.closed.email') : t('login.reg.closed')"
+                type="info"
+                variant="tonal"
+              />
+
+              <v-text-field
+                v-if="!emailRegister"
+                v-model="regAccount"
+                autocomplete="username"
+                class="mb-2"
+                :label="t('login.account')"
+                :placeholder="t('login.reg.account.ph')"
+                prepend-inner-icon="mdi-account-plus-outline"
+              />
+
+              <template v-else>
+                <v-text-field
+                  v-model="regEmail"
+                  autocomplete="email"
+                  class="mb-2"
+                  :error="regEmail.length > 0 && !emailValid"
+                  :error-messages="regEmail.length > 0 && !emailValid ? [t('login.reg.email.invalid')] : []"
+                  :label="t('login.reg.email')"
+                  :placeholder="t('login.reg.email.ph')"
+                  prepend-inner-icon="mdi-email-outline"
+                  type="email"
+                />
+                <div class="d-flex align-center ga-2 mb-2">
+                  <v-text-field
+                    v-model="regCode"
+                    class="flex-grow-1"
+                    :label="t('login.reg.code')"
+                    :placeholder="t('login.reg.code.ph')"
+                    prepend-inner-icon="mdi-shield-lock-outline"
+                  />
+                  <v-btn
+                    :disabled="!registerOpen || !emailValid || codeLeft > 0"
+                    :loading="codeSending"
+                    variant="tonal"
+                    @click="sendEmailCode"
+                  >{{ codeLeft > 0 ? t('login.reg.code.resend', { n: codeLeft }) : t('login.reg.code.send') }}</v-btn>
+                </div>
+                <div class="text-caption text-medium-emphasis mb-2">{{ t('login.reg.email.hint') }}</div>
+              </template>
+
+              <v-text-field
+                v-model="regPassword"
+                class="mb-2"
+                :error-messages="regPassword ? (regPassword.length < 8 ? [t('login.reg.password.tooShort')] : []) : []"
+                :error="regPassword.length > 0 && regPassword.length < 8"
+                :hint="regPassword ? passwordStrength.hint : t('login.reg.password.hint')"
+                :persistent-hint="!regPassword"
+                autocomplete="new-password"
+                :label="t('login.password')"
+                :placeholder="t('login.reg.password.ph')"
+                prepend-inner-icon="mdi-lock-outline"
+                type="password"
+              />
+
+              <v-text-field
+                v-model="regPassword2"
+                class="mb-2"
+                :error="pwMismatch"
+                :error-messages="pwMismatch ? [t('login.reg.mismatch')] : []"
+                :success="regPassword2.length > 0 && !pwMismatch"
+                :success-messages="regPassword2.length > 0 && !pwMismatch ? [t('login.reg.same')] : []"
+                autocomplete="new-password"
+                :label="t('login.reg.confirm')"
+                :placeholder="t('login.reg.confirm.ph')"
+                prepend-inner-icon="mdi-lock-check-outline"
+                type="password"
+              />
+
+              <v-text-field
+                v-if="!emailRegister"
+                v-model="regKey"
+                class="mb-2"
+                :label="t('login.reg.key')"
+                :placeholder="t('login.reg.key.ph')"
+                prepend-inner-icon="mdi-key-outline"
                 @keyup.enter="submit"
               />
 
-              <div class="wx-captcha" :title="t('login.captcha.refresh')" @click="refreshCaptcha">
-                <img v-if="captchaImage" :alt="t('login.captcha')" :src="captchaImage">
-                <v-icon v-else icon="mdi-reload" />
-              </div>
-            </div>
-
-          </v-window-item>
-
-          <v-window-item value="register">
-            <v-alert
-              v-if="policyLoaded && !registerOpen"
-              class="mb-3"
-              :text="emailRegister ? t('login.reg.closed.email') : t('login.reg.closed')"
-              type="info"
-              variant="tonal"
-            />
-
-            <v-text-field
-              v-if="!emailRegister"
-              v-model="regAccount"
-              autocomplete="username"
-              :label="t('login.account')"
-              :placeholder="t('login.reg.account.ph')"
-              prepend-inner-icon="mdi-account-plus-outline"
-            />
-
-            <template v-else>
-              <v-text-field
-                v-model="regEmail"
-                autocomplete="email"
-                :error="regEmail.length > 0 && !emailValid"
-                :error-messages="regEmail.length > 0 && !emailValid ? [t('login.reg.email.invalid')] : []"
-                :label="t('login.reg.email')"
-                :placeholder="t('login.reg.email.ph')"
-                prepend-inner-icon="mdi-email-outline"
-                type="email"
-              />
-
-              <div class="d-flex align-center gap-2">
+              <div v-if="captchaRequired" class="d-flex align-center ga-2 mt-2">
                 <v-text-field
-                  v-model="regCode"
+                  v-model="captchaInput"
                   class="flex-grow-1"
-                  :label="t('login.reg.code')"
-                  :placeholder="t('login.reg.code.ph')"
-                  prepend-inner-icon="mdi-shield-lock-outline"
+                  density="compact"
+                  hide-details
+                  :label="t('login.captcha')"
+                  :placeholder="t('login.captcha.ph')"
                 />
-
-                <v-btn
-                  class="wx-code-btn"
-                  :disabled="!registerOpen || !emailValid || codeLeft > 0"
-                  :loading="codeSending"
-                  variant="tonal"
-                  @click="sendEmailCode"
-                >{{ codeLeft > 0 ? t('login.reg.code.resend', { n: codeLeft }) : t('login.reg.code.send') }}</v-btn>
+                <v-sheet
+                  border
+                  rounded="lg"
+                  width="120"
+                  height="48"
+                  class="d-flex align-center justify-center overflow-hidden flex-shrink-0"
+                  :title="t('login.captcha.refresh')"
+                  @click="refreshCaptcha"
+                >
+                  <v-img v-if="captchaImage" :alt="t('login.captcha')" :src="captchaImage" width="120" height="48" cover />
+                  <v-icon v-else icon="mdi-reload" />
+                </v-sheet>
               </div>
+            </v-window-item>
+          </v-window>
 
-              <div class="text-body-small text-medium-emphasis mb-2">{{ t('login.reg.email.hint') }}</div>
-            </template>
+          <v-btn
+            block
+            color="primary"
+            variant="flat"
+            size="large"
+            class="mt-4"
+            :disabled="tab === 'login' ? !validLogin : (!validRegister || (policyLoaded && !registerOpen))"
+            :loading="loading"
+            @click="submit"
+          >
+            {{ tab === 'login' ? t('login.btn') : t('login.btn.register') }}
+          </v-btn>
 
-            <v-text-field
-              v-model="regPassword"
-              :error-messages="regPassword ? (regPassword.length < 8 ? [t('login.reg.password.tooShort')] : []) : []"
-              :error="regPassword.length > 0 && regPassword.length < 8"
-              :hint="t('login.reg.password.hint')"
-              :persistent-hint="!regPassword"
-              autocomplete="new-password"
-              :label="t('login.password')"
-              :placeholder="t('login.reg.password.ph')"
-              prepend-inner-icon="mdi-lock-outline"
-              type="password"
-            >
-              <template #append-inner>
-                <span class="wx-pw-strength" :class="'wx-pw-strength--' + passwordStrength.level" :title="passwordStrength.hint">
-                  <span class="wx-pw-strength__bar">
-                    <span
-                      v-for="i in 4" :key="i"
-                      class="wx-pw-strength__seg"
-                      :class="{ active: i <= passwordStrength.score }"
-                      :style="{ background: 'var(--wx-pw-color, transparent)' }"
-                    />
-                  </span>
-                  <span class="wx-pw-strength__label">{{ passwordStrength.hint }}</span>
-                </span>
-              </template>
-            </v-text-field>
-
-            <v-text-field
-              v-model="regPassword2"
-              :error="pwMismatch"
-              :error-messages="pwMismatch ? [t('login.reg.mismatch')] : []"
-              :success="regPassword2.length > 0 && !pwMismatch"
-              :success-messages="regPassword2.length > 0 && !pwMismatch ? [t('login.reg.same')] : []"
-              autocomplete="new-password"
-              :label="t('login.reg.confirm')"
-              :placeholder="t('login.reg.confirm.ph')"
-              prepend-inner-icon="mdi-lock-check-outline"
-              type="password"
-            />
-
-            <v-text-field
-              v-if="!emailRegister"
-              v-model="regKey"
-              :label="t('login.reg.key')"
-              :placeholder="t('login.reg.key.ph')"
-              prepend-inner-icon="mdi-key-outline"
-              @keyup.enter="submit"
-            />
-
-            <div v-if="captchaRequired" class="d-flex align-center gap-2 mt-2">
-              <v-text-field
-                v-model="captchaInput"
-                class="flex-grow-1"
-                density="compact"
-                hide-details
-                :label="t('login.captcha')"
-                :placeholder="t('login.captcha.ph')"
-              />
-
-              <div class="wx-captcha" :title="t('login.captcha.refresh')" @click="refreshCaptcha">
-                <img v-if="captchaImage" :alt="t('login.captcha')" :src="captchaImage">
-                <v-icon v-else icon="mdi-reload" />
-              </div>
-            </div>
-          </v-window-item>
-        </v-window>
-
-          <div class="wx-login-cta">
-            <v-btn
-              block
-              class="wx-login-btn"
-              color="primary"
-              :disabled="tab === 'login' ? !validLogin : (!validRegister || (policyLoaded && !registerOpen))"
-              :loading="loading"
-              @click="submit"
-            >
-              {{ tab === 'login' ? t('login.btn') : t('login.btn.register') }}
-            </v-btn>
-          </div>
-
-          <div v-if="verifyState" class="wx-verify-card" :class="'is-' + verifyState" role="status">
-            <div class="wx-verify-main">
-              <v-icon
-                class="wx-verify-ico"
-                :icon="verifyState === 'failed' ? 'mdi-alert-circle-outline' : 'mdi-shield-check-outline'"
-              />
-              <span class="wx-verify-text">
+          <v-alert
+            v-if="verifyState"
+            class="mt-3"
+            density="compact"
+            :type="verifyState === 'failed' ? 'error' : 'info'"
+            variant="tonal"
+            role="status"
+          >
+            <div class="d-flex align-center ga-2">
+              <v-icon :icon="verifyState === 'failed' ? 'mdi-alert-circle-outline' : 'mdi-shield-check-outline'" size="18" />
+              <span class="text-body-2">
                 <template v-if="verifyState === 'checking'">{{ t('login.verify.checking') }}</template>
                 <template v-else-if="verifyState === 'beat'">{{ t('login.verify.beat', { n: verifyBeat }) }}</template>
                 <template v-else-if="verifyState === 'logging'">{{ pendingTab === 'login' ? t('login.verify.logging') : t('login.verify.registering') }}</template>
                 <template v-else>{{ verifyError }}</template>
               </span>
             </div>
-            <div v-if="verifyState !== 'failed'" class="wx-verify-bar"><span class="wx-verify-fill" /></div>
-          </div>
+            <v-progress-linear v-if="verifyState !== 'failed'" indeterminate color="primary" class="mt-2" />
+          </v-alert>
 
-          <div class="wx-ms-switch">
-            <button
-              v-if="tab === 'login'"
-              type="button"
-              class="wx-ms-switch-link"
-              :disabled="!(policyLoaded && registerOpen)"
-              @click="switchTab('register')"
->{{ t('login.no.account') }}</button>
-            <button v-else type="button" class="wx-ms-switch-link" @click="switchTab('login')">{{ t('login.has.account') }}</button>
+          <div class="text-center mt-4">
+            <v-btn v-if="tab === 'login'" variant="text" size="small" :disabled="!(policyLoaded && registerOpen)" @click="switchTab('register')">{{ t('login.no.account') }}</v-btn>
+            <v-btn v-else variant="text" size="small" @click="switchTab('login')">{{ t('login.has.account') }}</v-btn>
           </div>
-          <p class="wx-ms-help">{{ t('login.help') }}</p>
-        </div>
-        </div>
-        </div>
-      </v-sheet>
-    </div>
+          <p class="text-caption text-medium-emphasis text-center mt-2 mb-0">{{ t('login.help') }}</p>
+        </v-card-text>
+      </v-card>
+    </v-container>
 
     <slider-captcha ref="sliderRef" @success="onSliderPass" />
 
     <v-snackbar v-model="snack" color="error" :timeout="2500">{{ snackMsg }}</v-snackbar>
     <v-snackbar v-model="snackOk" color="success" :timeout="1800">{{ snackOkMsg }}</v-snackbar>
-  </v-container>
+  </v-sheet>
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import SliderCaptcha from '@/components/SliderCaptcha.vue'
-  import LoginRippleBg from '@/components/LoginRippleBg.vue'
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
   import { resolveDark } from '@/lib/theme'
-  import { getFx, saveFx } from '@/lib/personalize'
-  import { isLowPerf } from '@/lib/perf'
   import { APP_VERSION } from '@/lib/version'
   import { useAuthStore } from '@/stores/auth'
   import { useContactsStore } from '@/stores/contacts'
@@ -370,15 +398,6 @@
     langStore.setLang(val as 'auto' | 'zh' | 'zhHant' | 'en')
   }
 
-  const fx = reactive({ ...getFx() })
-
-  if (isLowPerf()) fx.ripple = false
-
-  function toggleRipple (on: boolean | null) {
-    fx.ripple = !!on
-    saveFx({ ...fx })
-  }
-
   const appVersion = APP_VERSION
 
   function hexToRgb3 (h: string): [number, number, number] {
@@ -404,7 +423,6 @@
   }
 
   const bgMode = ref<'ripple' | 'color' | 'image'>('ripple')
-  const bgRipple = ref('#2f6fed')
   const bgColor = ref('#2f6fed')
   const bgImage = ref('')
   const bgDark = computed(() => resolveDark(theme.mode))
@@ -429,7 +447,6 @@
     try {
       const res = await api.get('/auth/login-theme')
       bgMode.value = res.data.mode || 'ripple'
-      bgRipple.value = res.data.rippleColor || bgRipple.value
       bgColor.value = res.data.color || bgColor.value
       bgImage.value = res.data.image || ''
     } catch {  }
@@ -450,6 +467,12 @@
   }
 
   const tab = ref<'login' | 'register'>('login')
+  const loginMethod = ref<'password' | 'email'>('password')
+  const loginEmail = ref('')
+  const loginCode = ref('')
+  const loginCodeLeft = ref(0)
+  const loginCodeSending = ref(false)
+  let loginCodeTimer: ReturnType<typeof setInterval> | null = null
   const loading = ref(false)
   const snack = ref(false)
   const snackMsg = ref('')
@@ -478,6 +501,7 @@
   const passToken = ref('')
 
   const pendingTab = ref<'login' | 'register'>('login')
+  const pendingLoginMethod = ref<'password' | 'email'>('password')
 
   const verifyState = ref<'' | 'checking' | 'beat' | 'logging' | 'failed'>('')
   const verifyBeat = ref(80)
@@ -489,6 +513,7 @@
 
   const policyLoaded = ref(false)
   const captchaRequired = ref(true)
+  const smtpReady = ref(false)
 
   const sliderRequired = ref(true)
   const registerOpen = ref(true)
@@ -500,17 +525,40 @@
       captchaRequired.value = true
       sliderRequired.value = true
       registerOpen.value = !!res.data.registerOpen
+      smtpReady.value = !!res.data.smtpReady
       registerMode.value = res.data.registerMode || 'direct'
+      if (!smtpReady.value && loginMethod.value === 'email') loginMethod.value = 'password'
       policyLoaded.value = true
       if (captchaRequired.value) await refreshCaptcha()
     } catch {  }
   }
 
-  const validLogin = computed(() =>
-    account.value.trim().length >= 3
-    && password.value.length > 0
-    && (!captchaRequired.value || captchaInput.value.trim().length > 0),
-  )
+  const loginEmailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail.value.trim()))
+
+  const validLogin = computed(() => {
+    if (loginMethod.value === 'email') {
+      return smtpReady.value
+        && loginEmailValid.value
+        && /^\d{6}$/.test(loginCode.value.trim())
+        && (!captchaRequired.value || captchaInput.value.trim().length > 0)
+    }
+    return account.value.trim().length >= 3
+      && password.value.length > 0
+      && (!captchaRequired.value || captchaInput.value.trim().length > 0)
+  })
+
+  async function setLoginMethod (next: 'password' | 'email') {
+    if (next === 'email' && !smtpReady.value) return
+    loginMethod.value = next
+    if (next === 'email' && !loginEmail.value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account.value.trim())) {
+      loginEmail.value = account.value.trim()
+    }
+    captchaInput.value = ''
+    passToken.value = ''
+    verifySeq++
+    verifyState.value = ''
+    if (captchaRequired.value) await refreshCaptcha()
+  }
 
   async function switchTab (next: 'login' | 'register') {
     tab.value = next
@@ -531,6 +579,7 @@
     verifySeq++
     verifyState.value = ''
     pendingTab.value = tab.value
+    pendingLoginMethod.value = loginMethod.value
     passToken.value = ''
     // 滑块验证由服务端强制要求，前端始终必须完成滑块才能提交
     sliderRef.value?.open()
@@ -556,7 +605,11 @@
   async function doLogin () {
     loading.value = true
     try {
-      await auth.login(account.value.trim(), password.value, captchaId.value, captchaInput.value.trim(), passToken.value)
+      if (pendingLoginMethod.value === 'email') {
+        await auth.loginEmail(loginEmail.value.trim(), loginCode.value.trim(), captchaId.value, captchaInput.value.trim(), passToken.value)
+      } else {
+        await auth.login(account.value.trim(), password.value, captchaId.value, captchaInput.value.trim(), passToken.value)
+      }
 
       if (auth.user?.id) { try { await auth.accountSwitchGuard(auth.user.id) } catch {  } }
       await enterApp()
@@ -617,6 +670,7 @@
     try {
       await api.post('/auth/email-code', {
         email: regEmail.value.trim(),
+        purpose: 'register',
         captchaId: captchaId.value || undefined,
         captcha: captchaRequired.value ? captchaInput.value.trim() : undefined,
       })
@@ -631,6 +685,46 @@
       if (captchaRequired.value) await refreshCaptcha()
     } finally {
       codeSending.value = false
+    }
+  }
+
+  function startLoginCodeCountdown () {
+    loginCodeLeft.value = 60
+    if (loginCodeTimer) clearInterval(loginCodeTimer)
+    loginCodeTimer = setInterval(() => {
+      loginCodeLeft.value--
+      if (loginCodeLeft.value <= 0 && loginCodeTimer) {
+        clearInterval(loginCodeTimer)
+        loginCodeTimer = null
+      }
+    }, 1000)
+  }
+
+  async function sendLoginEmailCode () {
+    if (!smtpReady.value || !loginEmailValid.value || loginCodeLeft.value > 0 || loginCodeSending.value) return
+    if (captchaRequired.value && !captchaInput.value.trim()) {
+      snackMsg.value = t('login.captcha.ph')
+      snack.value = true
+      return
+    }
+    loginCodeSending.value = true
+    try {
+      await api.post('/auth/email-code', {
+        email: loginEmail.value.trim(),
+        purpose: 'login',
+        captchaId: captchaId.value || undefined,
+        captcha: captchaRequired.value ? captchaInput.value.trim() : undefined,
+      })
+      snackOkMsg.value = t('login.email.code.sent')
+      snackOk.value = true
+      startLoginCodeCountdown()
+      if (captchaRequired.value) await refreshCaptcha()
+    } catch (error: any) {
+      snackMsg.value = error?.response?.data?.error ?? t('login.reg.code.fail')
+      snack.value = true
+      if (captchaRequired.value) await refreshCaptcha()
+    } finally {
+      loginCodeSending.value = false
     }
   }
 
@@ -726,340 +820,18 @@
   onBeforeUnmount(() => {
 
     if (codeTimer) { clearInterval(codeTimer); codeTimer = null }
+    if (loginCodeTimer) { clearInterval(loginCodeTimer); loginCodeTimer = null }
   })
 </script>
 
 <style scoped>
-
-.wx-login-page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  align-items: safe center;
-  justify-content: center;
-  padding: 32px 16px;
-  box-sizing: border-box;
-  position: relative;
-  overflow-y: auto;
-
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system,
-    'PingFang SC', 'Microsoft YaHei', sans-serif;
-}
-
-.wx-login-bg {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-}
-
-.wx-ms-bg {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, #f7f7f7 0%, #ededed 100%);
-}
-html[data-dm-mode='dark'] .wx-ms-bg,
-.v-theme--dark .wx-ms-bg {
-  background: linear-gradient(180deg, #141414 0%, #0d0d0d 100%);
-}
-
-.wx-3d {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  display: flex;
-  justify-content: center;
-}
-
-.wx-login-head {
-  position: fixed;
-  top: 14px;
-  right: 16px;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100vw - 32px);
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.wx-login-card {
-  width: 100%;
-  max-width: 440px;
-  background: transparent;
-  border-radius: 8px;
-}
-
-.wx-ms-card {
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  padding: 0 0 28px;
-  animation: wx-ms-card-in var(--wx-dur-lg, 320ms) var(--wx-ease-out, cubic-bezier(0.33, 0, 0.67, 1)) both;
-}
-@keyframes wx-ms-card-in {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-.wx-ms-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  margin: 72px 24px 44px;
-}
-.wx-ms-brand-logo {
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
-  object-fit: cover;
-  box-shadow: 0 6px 18px rgba(0, 60, 20, 0.16);
-}
-.wx-ms-brand-text { display: flex; flex-direction: column; align-items: center; gap: 2px; line-height: 1.25; }
-.wx-ms-brand-name { font-size: 20px; font-weight: 600; letter-spacing: .2px; }
-.wx-ms-brand-sub { font-size: 13px; color: rgba(0, 0, 0, 0.55); }
-html[data-dm-mode='dark'] .wx-ms-brand-sub,
-.v-theme--dark .wx-ms-brand-sub { color: rgba(255, 255, 255, 0.55); }
-
-.wx-ms-panel { display: flex; flex-direction: column; }
-
-.wx-login-form { width: 100%; }
-
-.wx-ms-window { transition: opacity var(--wx-dur-sm, 160ms) ease; }
-.wx-ms-window .v-window-item { padding: 0; }
-
-.wx-login-card :deep(.v-field) {
-  background-color: transparent;
-  border: none;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 0;
-  transition: border-color var(--wx-dur-sm, 160ms) ease, box-shadow var(--wx-dur-sm, 160ms) ease;
-}
-.wx-login-card :deep(.v-field .v-field__border) { opacity: 0; }
-.wx-login-card :deep(.v-field .v-field__field) { padding: 8px 10px; }
-.wx-login-card :deep(.v-field .v-label) { font-size: 12px; color: rgba(0, 0, 0, 0.6); }
-.wx-login-card :deep(.v-field--focused) {
-  box-shadow: none;
-  border-bottom: 2px solid rgb(var(--v-theme-primary));
-}
-html[data-dm-mode='dark'] .wx-login-card :deep(.v-field),
-.v-theme--dark .wx-login-card :deep(.v-field) {
-  background-color: transparent;
-  border-bottom-color: rgba(255, 255, 255, 0.14);
-}
-html[data-dm-mode='dark'] .wx-login-card :deep(.v-field .v-label),
-.v-theme--dark .wx-login-card :deep(.v-field .v-label) { color: rgba(255, 255, 255, 0.6); }
-
-.wx-login-cta { margin-top: 30px; width: 100%; }
-.wx-login-cta :deep(.v-btn) {
-  height: 44px;
-  border-radius: 4px;
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: .2px;
-  text-transform: none;
-}
-.wx-login-cta :deep(.v-btn:not(:disabled):hover) { filter: brightness(1.05); }
-
-.wx-ms-switch { margin-top: 16px; text-align: center; }
-.wx-ms-switch-link {
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 13.5px;
-  color: rgb(var(--v-theme-primary));
-  text-decoration: none;
-}
-.wx-ms-switch-link:hover:not(:disabled) { text-decoration: underline; }
-.wx-ms-switch-link:disabled { color: rgba(128, 128, 128, 0.6); cursor: not-allowed; }
-
-.wx-ms-help {
-  margin: 14px 0 0;
-  font-size: 12.5px;
-  color: rgba(0, 0, 0, 0.5);
-  text-align: center;
-}
-html[data-dm-mode='dark'] .wx-ms-help,
-.v-theme--dark .wx-ms-help { color: rgba(255, 255, 255, 0.45); }
-
-.wx-login-version {
-  cursor: pointer;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  background: rgba(255, 255, 255, 0.7);
-}
-html[data-dm-mode='dark'] .wx-login-version {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(24, 28, 38, 0.7);
-}
-
-.wx-login-head :deep(.v-btn--variant-tonal) {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(0, 0, 0, 0.09);
-  color: #181818;
-}
-.wx-login-head :deep(.v-btn--variant-tonal:hover) {
-  background: rgba(255, 255, 255, 0.92);
-}
-html[data-dm-mode='dark'] .wx-login-head :deep(.v-btn--variant-tonal) {
-  background: rgba(24, 28, 38, 0.72);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #f5f5f5;
-}
-html[data-dm-mode='dark'] .wx-login-head :deep(.v-btn--variant-tonal:hover) {
-  background: rgba(24, 28, 38, 0.92);
-}
-
-.wx-code-btn { flex: 0 0 auto; height: 40px; }
-
-.wx-captcha {
-  flex: 0 0 auto;
-  width: 110px;
-  height: 40px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  cursor: pointer;
-  background: #ffffff;
-}
-html[data-dm-mode='dark'] .wx-captcha {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.16);
-}
-.wx-captcha img { width: 100%; height: 100%; object-fit: contain; }
-
-.wx-swatches { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
-.wx-swatch {
-  width: 22px; height: 22px;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  cursor: pointer; padding: 0;
-  outline-offset: 2px;
-  transition: transform .12s ease;
-}
-.wx-swatch:hover { transform: scale(1.12); }
-.wx-swatch-active { border-color: rgb(var(--v-theme-on-surface)); transform: scale(1.12); }
-.wx-mode-toggle { width: 100%; justify-content: space-between; }
-.wx-mode-toggle :deep(.v-btn) { flex: 1; margin: 0 2px; height: 30px; }
-.wx-font-group { width: 100%; display: flex; justify-content: space-between; }
-.wx-font-group :deep(.v-btn) { flex: 1; margin: 0 2px; height: 30px; border-radius: 4px; }
-.wx-font-active { background: rgb(var(--v-theme-primary)) !important; color: rgb(var(--v-theme-on-primary)) !important; }
-
-.wx-perf .wx-ms-card {
-  animation: none !important;
-  transition: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wx-ms-card { animation: none; }
-}
-
-.wx-pw-strength {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  --wx-pw-color: #b0b0b0;
-}
-.wx-pw-strength--1 { --wx-pw-color: #e53935; }
-.wx-pw-strength--2 { --wx-pw-color: #fb8c00; }
-.wx-pw-strength--3 { --wx-pw-color: #43a047; }
-.wx-pw-strength--4 { --wx-pw-color: #00897b; }
-.wx-pw-strength__bar { display: inline-flex; gap: 3px; }
-.wx-pw-strength__seg {
-  width: 14px; height: 4px; border-radius: 2px;
-  background: rgba(128, 128, 128, 0.25);
-  transition: background var(--wx-dur-md) var(--wx-ease-out);
-}
-.wx-pw-strength__seg.active { background: var(--wx-pw-color); }
-.wx-pw-strength__label { font-size: 12px; color: var(--wx-pw-color); min-width: 2em; white-space: nowrap; }
-.wx-pw-strength--0 .wx-pw-strength__label { color: #9e9e9e; }
-
-.wx-verify-card {
-  margin-top: 10px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: #eef6ff;
-  border: 1px solid #d3e5f7;
-  color: #2563ab;
-  font-size: 13px;
-  overflow: hidden;
-}
-.wx-verify-card.is-beat {
-  background: #eefaf2;
-  border-color: #cdeadb;
-  color: #1e7e46;
-}
-.wx-verify-card.is-failed {
-  background: #fdf1f0;
-  border-color: #f3d3d0;
-  color: #c0392b;
-}
-.wx-verify-main { display: flex; align-items: center; gap: 8px; }
-.wx-verify-ico { font-size: 19px; flex: none; }
-.wx-verify-card.is-checking .wx-verify-ico { animation: wx-verify-pulse 1.1s ease-in-out infinite; }
-.wx-verify-text { line-height: 1.45; min-width: 0; }
-.wx-verify-bar {
-  height: 2px;
-  margin-top: 8px;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.18;
-  overflow: hidden;
-}
-.wx-verify-fill {
-  display: block;
+.login-page {
   height: 100%;
-  width: 100%;
-  background: currentColor;
-  transform-origin: left;
-  animation: wx-verify-grow 2.2s linear forwards;
-}
-@keyframes wx-verify-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes wx-verify-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-
-.v-theme--dark .wx-verify-card {
-  background: rgba(38, 52, 70, 0.55);
-  border-color: rgba(110, 150, 200, 0.28);
-  color: #9ec3e8;
-}
-.v-theme--dark .wx-verify-card.is-beat {
-  background: rgba(26, 52, 38, 0.55);
-  border-color: rgba(96, 165, 128, 0.3);
-  color: #7fd39f;
-}
-.v-theme--dark .wx-verify-card.is-failed {
-  background: rgba(64, 30, 30, 0.5);
-  border-color: rgba(192, 92, 88, 0.32);
-  color: #e8a49e;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wx-verify-fill { animation: none; transform: scaleX(0.35); }
-  .wx-verify-card.is-checking .wx-verify-ico { animation: none; }
-}
-.wx-perf .wx-verify-fill { animation-duration: 1.6s; }
-
-@media (max-width: 767.98px) {
-  .wx-login-page {
-    padding: 0;
-    align-items: flex-start;
-  }
-
-  .wx-3d { transform: none !important; }
-  .wx-login-card { max-width: none; }
-
-  .wx-ms-brand { margin: 96px 24px 46px; }
-  .wx-ms-brand-logo { width: 78px; height: 78px; border-radius: 18px; }
-
-  .wx-ms-panel { padding: 0 28px; }
-
-  .wx-login-card :deep(.wx-captcha) { flex: none; }
+  max-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
 }
 </style>

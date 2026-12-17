@@ -1,6 +1,6 @@
 <template>
-  <v-sheet class="wx-chat-surface wx-panes" flat>
-    <div class="wx-pane-header d-flex align-center justify-space-between pa-2">
+  <v-sheet class="bg-background d-flex flex-column h-100 overflow-hidden" flat>
+    <v-sheet flat class="flex-shrink-0 border-b bg-surface d-flex align-center justify-space-between pa-2">
       <v-btn
         v-if="isMobile"
         class="mr-1"
@@ -9,7 +9,7 @@
         @click="goBack"
       />
 
-      <span class="wx-pane-title">{{ t('nav.moments') }}</span>
+      <span class="text-subtitle-1 font-weight-medium">{{ t('nav.moments') }}</span>
 
       <v-btn
         class="ml-auto"
@@ -18,12 +18,12 @@
         variant="text"
         @click="postSheet = true"
       />
-    </div>
+    </v-sheet>
 
-    <div ref="feedRef" class="flex-grow-1 overflow-y-auto wx-scroll pa-3" @scroll.passive="onFeedScroll">
-      <div class="wx-stagger">
+    <div ref="feedRef" class="flex-grow-1 overflow-y-auto pa-3" @scroll.passive="onFeedScroll">
+      <div >
         <v-card class="mb-3 pa-2" color="background" variant="tonal">
-          <div class="d-flex align-center gap-2">
+          <div class="d-flex align-center ga-2">
             <user-avatar :alt="t('moments.avatar.alt')" :nickname="auth.user?.nickname" :size="40" :src="auth.user?.avatar" />
             <span class="text-body-large">{{ t('moments.me') }}</span>
           </div>
@@ -61,7 +61,7 @@
             @keydown="onCommentKeydown"
           />
 
-          <div class="d-flex justify-end gap-2">
+          <div class="d-flex justify-end ga-2">
             <v-btn variant="text" @click="commentSheet = false">{{ t('common.cancel') }}</v-btn>
             <v-btn color="primary" :disabled="!commentText.trim()" @click="submitComment">{{ t('input.send') }}</v-btn>
           </div>
@@ -80,7 +80,7 @@
           @keydown="onPostKeydown"
         />
 
-        <div class="d-flex align-center gap-2">
+        <div class="d-flex align-center ga-2">
           <v-btn
             :disabled="uploading"
             icon="mdi-image-plus"
@@ -91,8 +91,8 @@
 
           <v-progress-circular v-if="uploading" indeterminate size="20" width="2" />
 
-          <div class="d-flex flex-wrap gap-1 flex-grow-1">
-            <div v-for="(img, i) in postImages" :key="i" class="wx-img-pick">
+          <div class="d-flex flex-wrap ga-1 flex-grow-1">
+            <div v-for="(img, i) in postImages" :key="i" class="position-relative">
               <v-img
                 :alt="t('moments.img', { n: i + 1 })"
                 class="rounded-lg"
@@ -103,10 +103,11 @@
               />
 
               <v-btn
-                class="wx-img-remove"
+                class="position-absolute"
                 color="error"
                 icon="mdi-close-circle"
                 size="x-small"
+                style="top: 4px; right: 4px"
                 @click="postImages.splice(i, 1)"
               />
             </div>
@@ -122,7 +123,7 @@
           variant="outlined"
         />
 
-        <div class="d-flex justify-end gap-2 mt-4">
+        <div class="d-flex justify-end ga-2 mt-4">
           <v-btn variant="text" @click="closePost">{{ t('common.cancel') }}</v-btn>
           <v-btn color="primary" :disabled="!canPost" :loading="posting" @click="submitPost">{{ t('moments.post') }}</v-btn>
         </div>
@@ -359,19 +360,3 @@
     moments.load(false)
   })
 </script>
-
-<style scoped>
-.wx-img-pick {
-  position: relative;
-}
-
-.wx-img-remove {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-}
-
-.wx-infinite {
-  min-height: 100%;
-}
-</style>

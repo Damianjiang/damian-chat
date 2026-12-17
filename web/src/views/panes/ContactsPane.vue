@@ -1,8 +1,8 @@
-﻿<template>
-  <v-sheet class="wx-panes" flat>
-    <div class="wx-pane-header pa-2 d-flex flex-column gap-2">
-      <div class="wx-pane-titlebar">
-        <span class="wx-pane-title">{{ t('nav.contacts') }}</span>
+<template>
+  <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
+    <v-sheet flat class="flex-shrink-0 border-b bg-surface pa-2 d-flex flex-column ga-2">
+      <div class="d-flex align-center ga-1">
+        <span class="text-subtitle-1 font-weight-medium">{{ t('nav.contacts') }}</span>
 
         <v-btn
           class="ml-auto"
@@ -30,36 +30,41 @@
         variant="solo"
       />
 
-      <div class="wx-quick-entries">
-        <button class="wx-quick-entry" type="button" @click="requestsSheet = true">
-          <span class="wx-quick-icon" style="background:#F7B500">
-            <v-icon color="white" icon="mdi-account-alert" size="22" />
-            <span v-if="contacts.requests.length > 0" class="wx-quick-badge">{{ contacts.requests.length }}</span>
-          </span>
-          <span class="wx-quick-label">{{ t('contacts.entry.requests') }}</span>
-        </button>
-        <button class="wx-quick-entry" type="button" @click="createSheet = true">
-          <span class="wx-quick-icon" style="background:#10AEFF">
-            <v-icon color="white" icon="mdi-account-multiple-plus" size="22" />
-          </span>
-          <span class="wx-quick-label">{{ t('contacts.entry.createGroup') }}</span>
-        </button>
-        <button class="wx-quick-entry" type="button" @click="addSheet = true">
-          <span class="wx-quick-icon" style="background:#07C160">
-            <v-icon color="white" icon="mdi-account-plus" size="22" />
-          </span>
-          <span class="wx-quick-label">{{ t('contacts.entry.addFriend') }}</span>
-        </button>
-      </div>
-    </div>
+      <v-row dense>
+        <v-col cols="4">
+          <v-btn block variant="tonal" height="76" @click="requestsSheet = true">
+            <div class="d-flex flex-column align-center ga-1">
+              <v-avatar color="warning" rounded="lg" size="34"><v-icon color="white" icon="mdi-account-alert" size="20" /></v-avatar>
+              <span class="text-caption">{{ t('contacts.entry.requests') }}<span v-if="contacts.requests.length > 0"> ({{ contacts.requests.length }})</span></span>
+            </div>
+          </v-btn>
+        </v-col>
+        <v-col cols="4">
+          <v-btn block variant="tonal" height="76" @click="createSheet = true">
+            <div class="d-flex flex-column align-center ga-1">
+              <v-avatar color="info" rounded="lg" size="34"><v-icon color="white" icon="mdi-account-multiple-plus" size="20" /></v-avatar>
+              <span class="text-caption">{{ t('contacts.entry.createGroup') }}</span>
+            </div>
+          </v-btn>
+        </v-col>
+        <v-col cols="4">
+          <v-btn block variant="tonal" height="76" @click="addSheet = true">
+            <div class="d-flex flex-column align-center ga-1">
+              <v-avatar color="primary" rounded="lg" size="34"><v-icon color="white" icon="mdi-account-plus" size="20" /></v-avatar>
+              <span class="text-caption">{{ t('contacts.entry.addFriend') }}</span>
+            </div>
+          </v-btn>
+        </v-col>
+      </v-row>
+    </v-sheet>
 
-    <div ref="listRef" class="flex-grow-1 overflow-y-auto position-relative wx-scroll">
+    <div ref="listRef" class="flex-grow-1 overflow-y-auto position-relative overflow-y-auto">
       <template v-if="keywordMode">
         <search-result-list :items="filtered" @select="openById" />
       </template>
 
       <template v-else>
-        <v-list v-if="contacts.requests.length > 0" class="wx-entry-list wx-stagger">
+        <v-list v-if="contacts.requests.length > 0" >
           <v-list-subheader>{{ t('contacts.new') }}</v-list-subheader>
 
           <v-list-item v-for="r in contacts.requests" :key="r.id" lines="two">
@@ -82,50 +87,46 @@
           </v-list-item>
         </v-list>
 
-        <v-list class="wx-entry-list wx-stagger">
+        <v-list >
 
-          <v-list-item class="wx-system-notice-row" @click="openSystemNotice">
+          <v-list-item  @click="openSystemNotice">
             <template #prepend>
-              <span class="wx-sys-avatar">
-                <v-icon color="white" icon="mdi-bullhorn" size="20" />
-              </span>
+              <v-avatar color="orange-darken-2" rounded="lg" size="36"><v-icon color="white" icon="mdi-bullhorn" size="20" /></v-avatar>
             </template>
             <v-list-item-title>{{ t('sys.notice.title') }}</v-list-item-title>
             <v-list-item-subtitle class="text-body-small">{{ t('sys.notice.contactHint') }}</v-list-item-subtitle>
             <template #append>
-              <v-badge
-                v-if="systemUnread > 0"
-                color="wechat-unread"
-                :content="systemUnread > 99 ? '99+' : systemUnread"
-                :model-value="true"
-              />
+              <v-chip v-if="systemUnread > 0" size="x-small" color="error" variant="flat">{{ systemUnread > 99 ? '99+' : systemUnread }}</v-chip>
               <v-icon v-else icon="mdi-chevron-right" />
             </template>
           </v-list-item>
         </v-list>
 
-        <v-list class="wx-entry-list wx-stagger">
+        <v-list >
 
           <v-list-item @click="groupsSheet = true">
             <template #prepend><v-icon color="primary" icon="mdi-account-multiple" /></template>
             <v-list-item-title>{{ t('contacts.groups') }}<span v-if="myGroups.length" class="text-body-small ml-2 text-medium-emphasis">{{ myGroups.length }}</span></v-list-item-title>
-            <template #append><v-badge v-if="groupUnread > 0" color="wechat-unread" :content="groupUnread" /><v-icon v-else icon="mdi-chevron-right" /></template>
+            <template #append><v-chip v-if="groupUnread > 0" color="error" size="x-small" variant="flat">{{ groupUnread > 99 ? '99+' : groupUnread }}</v-chip><v-icon v-else icon="mdi-chevron-right" /></template>
           </v-list-item>
         </v-list>
 
         <div v-for="(items, letter) in grouped" :id="`letter-${letter}`" :key="letter">
-          <v-list-subheader class="wx-letter-head">{{ letter }}</v-list-subheader>
+          <v-list-subheader >{{ letter }}</v-list-subheader>
 
-          <v-list class="wx-stagger">
+          <v-list >
             <v-list-item
               v-for="c in items"
               :key="c.id"
-              class="wx-contact-row"
+
               @click="openContact(c)"
               @contextmenu.prevent="onContactMenu(c, $event)"
             >
               <template #prepend>
-                <user-avatar :nickname="c.user?.nickname" :size="36" :src="c.user?.avatar" />
+                <div class="wx-contact-avatar">
+                  <user-avatar :nickname="c.user?.nickname" :size="36" :src="c.user?.avatar" />
+                  <span class="wx-presence-dot" :class="{ 'is-online': isContactOnline(c) }" />
+                </div>
               </template>
 
               <template #title>
@@ -142,41 +143,29 @@
 
       <contact-alpha-index
         v-if="!keywordMode && availableLetters.length > 1"
-        class="wx-alpha-float"
+
         :container="listRef"
         :letters="availableLetters"
         @scroll-to="scrollToLetter"
       />
     </div>
 
-    <ContextMenu
-      v-model="contactMenu"
-      :x="menuPoint.x" :y="menuPoint.y" :width="180"
-    >
-
-      <v-card v-if="menuContact" width="180">
-        <v-list density="compact">
-          <v-list-item @click="toggleBlockContact">
-            <v-list-item-title>{{ menuContact.blocked ? t('contacts.unblock') : t('contacts.block') }}</v-list-item-title>
-            <template #append><v-icon :icon="menuContact.blocked ? 'mdi-account-remove' : 'mdi-account-off'" /></template>
-          </v-list-item>
-
-          <v-divider />
-
-          <v-list-item class="text-error" @click="removeContact">
-            <v-list-item-title>{{ t('contacts.deleteFriend') }}</v-list-item-title>
-            <template #append><v-icon icon="mdi-delete-outline" /></template>
-          </v-list-item>
-        </v-list>
-      </v-card>
-    </ContextMenu>
+    <v-menu v-model="contactMenu" :target="[menuPoint.x, menuPoint.y]" location="bottom start" :close-on-content-click="true">
+      <v-list v-if="menuContact" density="compact" min-width="180" elevation="8" rounded="lg">
+        <v-list-item :prepend-icon="menuContact.blocked ? 'mdi-account-check' : 'mdi-account-off'" @click="toggleBlockContact">
+          {{ menuContact.blocked ? t('contacts.unblock') : t('contacts.block') }}
+        </v-list-item>
+        <v-divider />
+        <v-list-item prepend-icon="mdi-delete-outline" base-color="error" @click="removeContact">{{ t('contacts.deleteFriend') }}</v-list-item>
+      </v-list>
+    </v-menu>
 
     <v-bottom-sheet v-model="addSheet" max-width="440" scrollable>
       <v-card class="pa-4">
         <v-text-field v-model="newPhone" :label="t('contacts.add.account')" :placeholder="t('contacts.add.account.ph')" />
         <v-text-field v-model="newMsg" :label="t('contacts.add.msg')" />
 
-        <div class="d-flex justify-end gap-2 mt-2">
+        <div class="d-flex justify-end ga-2 mt-2">
           <v-btn variant="text" @click="addSheet = false">{{ t('common.cancel') }}</v-btn>
           <v-btn color="primary" :disabled="!newPhone" @click="submitAdd">{{ t('contacts.add.send') }}</v-btn>
         </div>
@@ -274,7 +263,7 @@
             <v-btn color="primary" :disabled="!joinNo.trim() || joinBusy" @click="lookUpJoin">{{ t('contacts.join.btn') }}</v-btn>
           </div>
 
-          <div v-if="joinPending" class="mt-2 pa-2 rounded-lg" style="background: rgba(127,127,127,0.1)">
+          <div v-if="joinPending" class="mt-2 pa-2 rounded-lg bg-surface-variant">
             <div class="text-body-medium font-weight-medium">{{ joinPending.name }}</div>
             <div class="text-caption text-medium-emphasis mb-1">{{ joinPolicyHint(joinPending.policy) }}</div>
             <template v-if="joinPending.policy === 'question'">
@@ -317,7 +306,7 @@
             <template #title>
               <div class="d-flex align-center">
                 <span>{{ g.name }}</span>
-                <v-badge v-if="groupUnreadOf(g) > 0" class="ml-2" color="wechat-unread" :content="groupUnreadOf(g)" />
+                <v-chip v-if="groupUnreadOf(g) > 0" class="ml-2" color="error" size="x-small" variant="flat">{{ groupUnreadOf(g) > 99 ? '99+' : groupUnreadOf(g) }}</v-chip>
               </div>
               <div class="text-body-small text-medium-emphasis">{{ t('contacts.members.count', { n: g.members?.length ?? 0 }) }}</div>
             </template>
@@ -350,8 +339,7 @@
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
   import { useContactsStore } from '@/stores/contacts'
-  import ContextMenu from '@/components/ContextMenu.vue'
-  import { confirm } from '@/lib/confirm'
+    import { confirm } from '@/lib/confirm'
   import { useConversationsStore } from '@/stores/conversations'
   import { SYSTEM_CONV_ID } from '@/types'
 
@@ -360,6 +348,12 @@
   const conversations = useConversationsStore()
 
   const systemUnread = computed(() => conversations.sessions.find(s => s.id === SYSTEM_CONV_ID)?.unread ?? 0)
+
+  function isContactOnline (c: Contact): boolean {
+    const uid = c.user?.id ?? ''
+    if (!uid || c.blocked) return false
+    return conversations.presence[uid] ?? !!c.user?.online
+  }
 
   async function openSystemNotice () {
     if (!conversations.sessions.some(s => s.id === SYSTEM_CONV_ID)) {
@@ -378,15 +372,22 @@
 
   const refreshing = ref(false)
   async function refreshAll () {
+    if (refreshing.value) return
     refreshing.value = true
     try {
-      await Promise.allSettled([
+      const results = await Promise.allSettled([
         contacts.load(),
+        contacts.loadIndex(),
         contacts.loadRequests(),
         contacts.loadGroups(),
         conversations.loadSessions(),
       ])
+      const failed = results.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined
+      if (failed) throw failed.reason
       snackMsg.value = t('common.refreshed')
+      snack.value = true
+    } catch (error: any) {
+      snackMsg.value = error?.response?.data?.error ?? t('common.op.fail')
       snack.value = true
     } finally {
       refreshing.value = false
@@ -678,105 +679,25 @@
 </script>
 
 <style scoped>
-
-.wx-pane-titlebar {
+.wx-contact-avatar {
   position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 32px;
-  width: 100%;
-}
-
-.wx-alpha-float {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 3;
-}
-
-.wx-letter-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: rgb(var(--v-theme-wechat-chat-bg));
-
-  padding-left: 16px !important;
-  min-height: 28px;
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-  color: rgb(var(--v-theme-wechat-text-secondary));
-}
-
-.wx-entry-list {
-  border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
-}
-
-.wx-quick-entries {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  padding: 2px 0;
-}
-.wx-quick-entry {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  border-radius: 8px;
-}
-.wx-quick-entry:active {
-  background: rgba(127, 127, 127, 0.12);
-}
-.wx-quick-icon {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-}
-.wx-quick-badge {
-  position: absolute;
-  top: -6px;
-  right: -8px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: rgb(var(--v-theme-wechat-unread));
-  color: #fff;
-  font-size: 10px;
-  line-height: 16px;
-  text-align: center;
-}
-.wx-quick-label {
-  font-size: 11px;
-  color: rgb(var(--v-theme-wechat-text-secondary));
-}
-
-.wx-system-notice-row {
-  cursor: pointer;
-}
-
-.wx-sys-avatar {
-  width: 36px;
-  height: 36px;
-  flex: 0 0 auto;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #ff9d3c, #f25c05);
-  box-shadow: 0 1px 4px rgba(242, 92, 5, 0.28);
+  flex-shrink: 0;
 }
-@media (max-height: 680px) {
-  .wx-pane-header { padding-top: 4px !important; padding-bottom: 4px !important; }
+
+.wx-presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.9);
+  border: 2px solid rgb(var(--v-theme-surface));
+  box-sizing: content-box;
+}
+
+.wx-presence-dot.is-online {
+  background: #22c55e;
 }
 </style>

@@ -35,8 +35,17 @@ type authRegisterRequest struct {
 
 type authEmailCodeRequest struct {
 	Email     string
+	Purpose   string
 	CaptchaId string
 	Captcha   string
+}
+
+type authEmailLoginRequest struct {
+	Email     string
+	Code      string
+	CaptchaId string
+	Captcha   string
+	PassToken string
 }
 
 type authRefreshRequest struct {
@@ -75,9 +84,8 @@ func presentedRefreshToken(r *http.Request, bodyToken string) string {
 }
 
 func authSmtpReady(sec *SecuritySettings) bool {
-	return strings.TrimSpace(sec.SmtpHost) != "" &&
-		strings.TrimSpace(sec.SmtpUser) != "" &&
-		strings.TrimSpace(sec.SmtpPass) != ""
+	_, ok := resolveSMTP(sec)
+	return ok
 }
 
 func (a *App) ensureCacheKeyLocked(u *User) string {
@@ -121,6 +129,7 @@ func publicAuthUser(u *User) map[string]any {
 		"gender":       u.Gender,
 		"banned":       u.Banned,
 		"createdAt":    u.CreatedAt,
+		"privacy":      privacySnapshot(u),
 	}
 }
 
@@ -203,16 +212,25 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "请求参数不正确")
 		return
 	}
-	if len(req.Email) > 254 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 {
-		fail(w, http.StatusBadRequest, "请求参数不正确")
-		return
+	purpose := strings.ToLower(strings.TrimSpace(req.Purpose))
+	if purpose == "" {
+		purpose = "register"
 	}
-	if a.Sec.RegisterMode != "email" {
-		fail(w, http.StatusForbidden, "邮箱验证码注册未开启")
+	if len(req.Email) > 254 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(purpose) > 16 || !validEmailPurpose(purpose) {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
 		return
 	}
 	if !authSmtpReady(a.Sec) {
 		fail(w, http.StatusBadRequest, "管理员尚未配置邮件服务（SMTP），请联系管理员")
+		return
+	}
+	if purpose == "register" && a.Sec.RegisterMode != "email" {
+		fail(w, http.StatusForbidden, "邮箱验证码注册未开启")
+		return
+	}
+	me := currentUserID(r)
+	if purpose == "bind" && me == "" {
+		fail(w, http.StatusUnauthorized, "未认证")
 		return
 	}
 
@@ -220,7 +238,52 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
 		return
 	}
-	if err := a.EmailCodes.Send(req.Email, ip, "register", requestLang(r)); err != "" {
+
+	em := normalizeEmail(req.Email)
+	if !validEmail(em) {
+		fail(w, http.StatusBadRequest, "请输入正确的邮箱地址")
+		return
+	}
+	if purpose != "login" && a.Sec.BlockTempEmail && isDisposableEmail(em) {
+		fail(w, http.StatusBadRequest, "不支持临时邮箱或一次性邮箱，请使用常用邮箱")
+		return
+	}
+
+	switch purpose {
+	case "login":
+		// 仅向已注册且未停用的邮箱发送登录验证码；无论邮箱是否存在都返回相同结果，避免枚举账号
+		exists, banned := false, false
+		a.Store.Lock()
+		for _, u := range a.Store.Users {
+			if strings.EqualFold(u.Email, em) {
+				exists = true
+				banned = u.Banned
+				break
+			}
+		}
+		a.Store.Unlock()
+		if !exists || banned {
+			a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-code-skip", "purpose": purpose, "ip": ip})
+			ok(w, map[string]any{"ok": true})
+			return
+		}
+	case "bind":
+		a.Store.Lock()
+		taken := false
+		for _, u := range a.Store.Users {
+			if strings.EqualFold(u.Email, em) && u.Id != me {
+				taken = true
+				break
+			}
+		}
+		a.Store.Unlock()
+		if taken {
+			fail(w, http.StatusConflict, "该邮箱已被其他账号绑定")
+			return
+		}
+	}
+
+	if err := a.EmailCodes.Send(em, ip, purpose, requestLang(r)); err != "" {
 		// SMTP 故障属服务端错误：只计 IP，不把用户输入的任意串计入账号防护
 		a.Guard.RecordFailure(ip, "", a.Sec)
 		fail(w, http.StatusBadRequest, err)
@@ -363,6 +426,123 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	ua := userAgentHeader(r)
+	var req authEmailLoginRequest
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+	if len(req.Email) > 254 || len(req.Code) > 16 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(req.PassToken) > 512 {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+	email := normalizeEmail(req.Email)
+	if !validEmail(email) {
+		fail(w, http.StatusBadRequest, "请输入正确的邮箱地址")
+		return
+	}
+	if !authSmtpReady(a.Sec) {
+		fail(w, http.StatusBadRequest, "管理员尚未配置邮件服务（SMTP），请联系管理员")
+		return
+	}
+
+	if blocked := a.Guard.Check(ip, email, a.Sec); blocked != "" {
+		fail(w, http.StatusTooManyRequests, blocked)
+		return
+	}
+	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-login-captcha-fail", "account": email, "ip": ip, "ua": ua})
+		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
+		return
+	}
+	pass := a.Slider.ConsumePass(req.PassToken, ip)
+	if pass != SliderPassOK {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		reason := "slider-missing"
+		msg := "请先完成滑块验证"
+		if pass == SliderPassNotReady {
+			reason = "slider-not-ready"
+			msg = "安全检测尚未完成，请稍候重试"
+		}
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": reason, "account": email, "ip": ip, "ua": ua})
+		fail(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	a.Store.Lock()
+	var user *User
+	for _, u := range a.Store.Users {
+		if strings.EqualFold(u.Email, email) {
+			user = u
+			break
+		}
+	}
+	a.Store.Unlock()
+	if user == nil {
+		a.Guard.RecordFailure(ip, email, a.Sec)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-login-fail", "account": email, "ip": ip, "ua": ua})
+		fail(w, http.StatusUnauthorized, "邮箱或验证码错误")
+		return
+	}
+	if codeErr := a.EmailCodes.Verify(email, req.Code, "login"); codeErr != "" {
+		a.Guard.RecordFailure(ip, email, a.Sec)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-login-code-fail", "reason": codeErr, "account": email, "ip": ip, "ua": ua})
+		fail(w, http.StatusUnauthorized, "邮箱或验证码错误")
+		return
+	}
+
+	a.Store.Lock()
+	user = a.Store.Users[user.Id]
+	if user == nil || !strings.EqualFold(user.Email, email) || user.Banned {
+		banned := user != nil && user.Banned
+		a.Store.Unlock()
+		a.Guard.RecordFailure(ip, email, a.Sec)
+		if banned {
+			a.Log.Write("auth", map[string]any{"ts": Now(), "result": "banned", "user": user.Id, "account": email, "ip": ip})
+			fail(w, http.StatusForbidden, "该账号已被管理员停用")
+			return
+		}
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-login-fail", "account": email, "ip": ip, "ua": ua})
+		fail(w, http.StatusUnauthorized, "邮箱或验证码错误")
+		return
+	}
+	sessions := a.Store.LoginSessions[user.Id]
+	newDevice := len(sessions) > 0
+	for _, s := range sessions {
+		if s.Device == ua {
+			newDevice = false
+			break
+		}
+	}
+	userID := user.Id
+	a.Store.Unlock()
+
+	a.Guard.ResetAccount(email)
+	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "ok", "method": "email-code", "user": userID, "account": email, "ip": ip, "ua": ua, "newDevice": newDevice})
+	if newDevice {
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": userID, "ip": ip, "ua": ua})
+	}
+	access, refresh, _, cacheKey := a.issueSessionTokens(user, ip, ua)
+	if newDevice {
+		a.notifyAccountSecurity(userID, map[string]any{
+			"type":   "new-device-login",
+			"device": ua,
+			"ip":     ip,
+			"time":   Now(),
+		})
+	}
+	setRefreshCookie(w, r, refresh)
+	ok(w, map[string]any{
+		"accessToken": access,
+		"expiresIn":   7200,
+		"cacheKey":    cacheKey,
+		"user":        publicAuthUser(user),
+	})
+}
+
 func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	ua := userAgentHeader(r)
@@ -428,7 +608,11 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "请输入正确的邮箱地址")
 			return
 		}
-		if codeErr := a.EmailCodes.Verify(email, req.EmailCode); codeErr != "" {
+		if a.Sec.BlockTempEmail && isDisposableEmail(email) {
+			fail(w, http.StatusBadRequest, "不支持临时邮箱或一次性邮箱，请使用常用邮箱")
+			return
+		}
+		if codeErr := a.EmailCodes.Verify(email, req.EmailCode, "register"); codeErr != "" {
 			fail(w, http.StatusBadRequest, codeErr)
 			return
 		}
@@ -489,6 +673,7 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Store.Unlock()
 
+	a.sendWelcomeNotice(user.Id)
 	a.Guard.ResetAccount(account)
 	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "register-ok", "user": user.Id, "account": account, "ip": ip, "ua": ua})
 

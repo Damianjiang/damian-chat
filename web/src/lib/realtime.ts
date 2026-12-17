@@ -34,6 +34,7 @@ export function initRealtime () {
       }
     },
     onPresence: (userId, online) => store.setPresence(userId, online),
+    onPresenceSnapshot: snapshot => store.setPresenceSnapshot(snapshot),
     // 删除/清空的多端同步：服务端广播后，其它端内存 + 本地 IDB 缓存立即移除，否则被删消息会从 IDB 回填「刷回来」（切走再切回 / 刷新 / 断线重连场景）。
     onMessageDeleted: (conversationId, messageId) => {
       store.removeMessage(conversationId, messageId)

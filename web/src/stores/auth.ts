@@ -42,6 +42,11 @@ export const useAuthStore = defineStore('auth', {
       return this.applySession(res.data)
     },
 
+    async loginEmail (email: string, code: string, captchaId: string, captcha: string, passToken: string) {
+      const res = await api.post('/auth/login-email', { email, code, captchaId, captcha, passToken })
+      return this.applySession(res.data)
+    },
+
     async register (account: string, password: string, registerKey: string, captchaId: string, captcha: string, passToken: string) {
       const res = await api.post('/auth/register', { account, password, registerKey, captchaId, captcha, passToken })
       return this.applySession(res.data)

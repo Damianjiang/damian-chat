@@ -17,6 +17,7 @@ type App struct {
 	Store     *DataStore
 	Sec       *SecuritySettings
 	GroupCfg  *GroupConfig
+	Welcome   *WelcomeNoticeStore
 	Log       *LogService
 	AdminKey  string
 	StartedAt time.Time
@@ -155,7 +156,7 @@ func clientIP(r *http.Request) string {
 		return remote
 	}
 	// 可信反代：按标准 XFF 链从右往左找第一个非可信代理地址（最接近真实来源且不可被客户端伪造）。
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+	if xff := strings.Join(r.Header.Values("X-Forwarded-For"), ","); xff != "" {
 		parts := strings.Split(xff, ",")
 		for i := len(parts) - 1; i >= 0; i-- {
 			p := normalizeIPString(parts[i])

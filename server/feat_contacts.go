@@ -21,7 +21,7 @@ func searchable(u *User, key string) bool {
 	return privacyOn(u, "searchable") && privacyOn(u, key)
 }
 
-func contactsProfileMap(u *User, isFriend bool) map[string]any {
+func contactsProfileMap(u *User, isFriend bool, online bool) map[string]any {
 	allow := func(key string) bool {
 		if !isFriend {
 			return false
@@ -50,6 +50,7 @@ func contactsProfileMap(u *User, isFriend bool) map[string]any {
 		"signature": signature,
 		"region":    u.Region,
 		"gender":    u.Gender,
+		"online":    isFriend && online,
 	}
 }
 
@@ -104,7 +105,7 @@ func (a *App) handleContactsList(w http.ResponseWriter, r *http.Request) {
 			"groups":      c.Groups,
 			"remark":      c.Remark,
 			"blocked":     c.Blocked,
-			"user":        contactsProfileMap(u, true),
+			"user":        contactsProfileMap(u, true, a.Store.visibleOnlineLocked(me, c.OtherUserId)),
 		})
 	}
 	ok(w, result)
@@ -158,7 +159,7 @@ func (a *App) handleContactRequests(w http.ResponseWriter, r *http.Request) {
 		}
 		var profile any
 		if u, ok := a.Store.Users[x.FromUserId]; ok {
-			profile = contactsProfileMap(u, false)
+			profile = contactsProfileMap(u, false, false)
 		}
 		result = append(result, map[string]any{
 			"id":        x.Id,
@@ -178,7 +179,6 @@ func (a *App) handleFriendRequest(w http.ResponseWriter, r *http.Request, id str
 	}
 
 	a.Store.Lock()
-	defer a.Store.Unlock()
 
 	var req *FriendRequest
 	for _, x := range a.Store.FriendRequests {
@@ -188,6 +188,7 @@ func (a *App) handleFriendRequest(w http.ResponseWriter, r *http.Request, id str
 		}
 	}
 	if req == nil {
+		a.Store.Unlock()
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -198,8 +199,14 @@ func (a *App) handleFriendRequest(w http.ResponseWriter, r *http.Request, id str
 		req.Status = "rejected"
 	}
 	a.Store.MarkDirty()
+	fromID := req.FromUserId
 	if accept {
-		a.Store.AddMutualContact(me, req.FromUserId)
+		a.Store.AddMutualContact(me, fromID)
+	}
+	a.Store.Unlock()
+	if accept && a.Hub != nil {
+		a.Hub.BroadcastPresence(me)
+		a.Hub.BroadcastPresence(fromID)
 	}
 	ok(w, req)
 }
@@ -379,15 +386,27 @@ func (a *App) handleSetBlock(w http.ResponseWriter, r *http.Request) {
 	_ = readJSON(r, &req)
 
 	a.Store.Lock()
-	defer a.Store.Unlock()
 
 	c := findContactByID(a.Store, me, id)
 	if c == nil {
+		a.Store.Unlock()
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	c.Blocked = req.Blocked
+	other := c.OtherUserId
+	locked := c.Blocked
 	a.Store.MarkDirty()
+	a.Store.Unlock()
+	if a.Hub != nil {
+		if locked {
+			a.Hub.SendPresenceToUser(other, me, false)
+			a.Hub.SendPresenceToUser(me, other, false)
+		} else {
+			a.Hub.BroadcastPresence(me)
+			a.Hub.BroadcastPresence(other)
+		}
+	}
 	ok(w, c)
 }
 
@@ -412,7 +431,7 @@ func (a *App) handleBlockedList(w http.ResponseWriter, r *http.Request) {
 			"id":       otherID,
 			"blocked":  true,
 			"isFriend": isFriend,
-			"user":     contactsProfileMap(u, isFriend),
+			"user":     contactsProfileMap(u, isFriend, false),
 		})
 	}
 	ok(w, result)
@@ -432,15 +451,27 @@ func (a *App) handleUnblock(w http.ResponseWriter, r *http.Request) {
 	_ = readJSON(r, &req)
 
 	a.Store.Lock()
-	defer a.Store.Unlock()
 
 	c := findContactByOther(a.Store, me, req.UserId)
 	if c == nil {
+		a.Store.Unlock()
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	c.Blocked = req.Blocked
+	other := c.OtherUserId
+	locked := c.Blocked
 	a.Store.MarkDirty()
+	a.Store.Unlock()
+	if a.Hub != nil {
+		if locked {
+			a.Hub.SendPresenceToUser(other, me, false)
+			a.Hub.SendPresenceToUser(me, other, false)
+		} else {
+			a.Hub.BroadcastPresence(me)
+			a.Hub.BroadcastPresence(other)
+		}
+	}
 	ok(w, map[string]any{"ok": true})
 }
 
@@ -453,7 +484,6 @@ func (a *App) handleRemoveFriend(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
 	a.Store.Lock()
-	defer a.Store.Unlock()
 
 	var other string
 	if c := findContactByID(a.Store, me, id); c != nil {
@@ -462,6 +492,7 @@ func (a *App) handleRemoveFriend(w http.ResponseWriter, r *http.Request) {
 	if other == "" {
 		rec := findContactByOther(a.Store, me, id)
 		if rec == nil {
+			a.Store.Unlock()
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -470,6 +501,11 @@ func (a *App) handleRemoveFriend(w http.ResponseWriter, r *http.Request) {
 
 	a.Store.RemoveFriend(me, other)
 	a.Store.MarkDirty()
+	a.Store.Unlock()
+	if a.Hub != nil {
+		a.Hub.SendPresenceToUser(other, me, false)
+		a.Hub.SendPresenceToUser(me, other, false)
+	}
 	ok(w, map[string]any{"ok": true})
 }
 
@@ -553,7 +589,7 @@ func (a *App) handleConversationsList(w http.ResponseWriter, r *http.Request) {
 		if msgs := a.Store.MessagesOf(c.Id); len(msgs) > 0 {
 			if c.Kind == "system" {
 				for i := len(msgs) - 1; i >= 0; i-- {
-					if msgs[i].Recalled {
+					if msgs[i].Recalled || !messageVisibleToUser(msgs[i], me) {
 						continue
 					}
 					if !uf.ClearBeforeAt.IsZero() && !msgs[i].CreatedAt.After(uf.ClearBeforeAt.Time) {

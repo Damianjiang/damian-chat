@@ -1,20 +1,16 @@
 <template>
-  <v-sheet class="wx-chat-surface wx-panes" flat>
-    <div class="wx-pane-bar wx-chat-bar">
+  <v-sheet class="bg-background d-flex flex-column h-100 overflow-hidden" flat>
+    <v-toolbar density="compact" flat border="b">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="smartBack({ name: 'me' })" />
       <v-toolbar-title class="text-body-large font-weight-medium">{{ t('settings.profile') }}</v-toolbar-title>
-    </div>
+    </v-toolbar>
 
-    <div class="wx-profile-bg flex-grow-1 overflow-y-auto wx-scroll">
+    <div class="flex-grow-1 overflow-y-auto overflow-y-auto">
 
-      <div class="wx-profile-head">
-        <button class="wx-avatar-upload" :title="t('profile.avatar.upload.tip')" type="button" @click="openAvatarDialog">
+      <div class="d-flex align-center ga-4 pa-4">
+        <v-btn icon variant="text" :title="t('profile.avatar.upload.tip')" @click="openAvatarDialog">
           <user-avatar :nickname="auth.user?.nickname" :size="72" :src="auth.user?.avatar" />
-
-          <span class="wx-avatar-mask">
-            <v-icon icon="mdi-link-variant" size="20" />
-          </span>
-        </button>
+        </v-btn>
 
         <div class="flex-grow-1" style="min-width: 0">
           <div class="text-headline-small font-weight-medium text-truncate">{{ auth.user?.nickname }}</div>
@@ -34,7 +30,7 @@
         />
       </div>
 
-      <v-list bg-color="surface" class="wx-profile-list">
+      <v-list bg-color="surface" >
         <v-list-item @click="nameDialog = true">
           <v-list-item-title>{{ t('profile.name') }}</v-list-item-title>
 
@@ -201,10 +197,10 @@
 
         <div class="font-weight-medium mb-3">{{ auth.user?.nickname }}</div>
 
-        <div class="d-inline-block pa-3 rounded-lg" style="background: #fff">
-          <img v-if="myQr" :alt="t('profile.myQr')" :src="myQr" style="width: 200px; height: 200px">
+        <v-sheet class="d-inline-block pa-3 rounded-lg" color="white">
+          <v-img v-if="myQr" :alt="t('profile.myQr')" :src="myQr" height="200" width="200" />
           <v-progress-circular v-else color="primary" indeterminate />
-        </div>
+        </v-sheet>
 
         <div class="text-body-small text-medium-emphasis mt-3">
           {{ t('profile.qr.hint') }}
@@ -226,7 +222,7 @@
             {{ t('profile.avatar.hint') }}
           </div>
 
-          <div class="d-flex align-center gap-4">
+          <div class="d-flex align-center ga-4">
             <user-avatar
               v-if="avatarPreview"
               :nickname="auth.user?.nickname"
@@ -541,59 +537,3 @@
       .catch(() => {  })
   })
 </script>
-
-<style scoped>
-.wx-profile-bg {
-  background: rgb(var(--v-theme-wechat-chat-bg));
-}
-
-.wx-profile-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 12px;
-  padding: 18px 16px;
-  background: rgb(var(--v-theme-surface));
-  border-radius: 10px;
-  min-width: 0;
-}
-
-.wx-avatar-upload {
-  position: relative;
-  border: none;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  border-radius: 8px;
-}
-
-.wx-avatar-mask {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.42);
-  color: #fff;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.wx-avatar-upload:hover .wx-avatar-mask {
-  opacity: 1;
-}
-
-.wx-upload-bar {
-  margin: 0 12px 8px;
-  padding: 8px 12px;
-  background: rgb(var(--v-theme-surface));
-  border-radius: 8px;
-}
-
-.wx-profile-list {
-  margin: 0 12px;
-  border-radius: 10px;
-  overflow: hidden;
-}
-</style>

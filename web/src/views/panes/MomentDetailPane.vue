@@ -1,11 +1,11 @@
 <template>
-  <v-sheet class="wx-panes" flat>
-    <div class="wx-pane-bar wx-chat-bar">
+  <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
+    <v-toolbar density="compact" flat border="b">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
       <v-toolbar-title class="text-body-large font-weight-medium">{{ t('moments.detail.title') }}</v-toolbar-title>
-    </div>
+    </v-toolbar>
 
-    <div class="flex-grow-1 overflow-y-auto wx-scroll pa-4">
+    <div class="flex-grow-1 overflow-y-auto overflow-y-auto pa-4">
       <moment-card
         v-if="moment"
         :me-id="meId"
@@ -26,13 +26,13 @@
       <div v-if="moment" class="mt-6">
         <div class="text-title-small mb-2">{{ t('moments.comment') }}</div>
 
-        <div v-if="moment.comments.length > 0" class="d-flex flex-column gap-2">
-          <div v-for="c in moment.comments" :key="c.id" class="d-flex gap-2">
+        <div v-if="moment.comments.length > 0" class="d-flex flex-column ga-2">
+          <div v-for="c in moment.comments" :key="c.id" class="d-flex ga-2">
             <v-avatar :color="avatarColor(c.userId)" :size="32">{{ c.nickname.slice(0, 1) }}</v-avatar>
 
             <div>
               <div class="text-body-small text-medium-emphasis">{{ c.nickname }}</div>
-              <div class="text-body-medium wx-comment-text">{{ c.text }}</div>
+              <div class="text-body-medium">{{ c.text }}</div>
             </div>
           </div>
         </div>
@@ -41,7 +41,7 @@
       </div>
     </div>
 
-    <div v-if="commenting" class="d-flex gap-2 pa-2" style="border-top: 1px solid rgb(var(--v-theme-wechat-divider)); padding-bottom: max(8px, env(safe-area-inset-bottom, 0px))">
+    <div v-if="commenting" class="d-flex ga-2 pa-2 border-t" style="padding-bottom: max(8px, env(safe-area-inset-bottom, 0px))">
       <v-textarea
         v-model="commentText"
         autofocus
@@ -162,14 +162,3 @@
   })
   onMounted(() => { void ensureLoaded() })
 </script>
-
-<style scoped>
-.wx-chat-bar {
-  border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
-}
-
-.wx-comment-text {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-</style>
