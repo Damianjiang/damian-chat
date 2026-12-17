@@ -44,7 +44,7 @@
 </script>
 
 <style scoped>
-/* 右侧竖排字母索引：窄条贴右边，字号小、颜色淡，点击可跳转 */
+
 .wx-alpha-bar {
   display: flex;
   flex-direction: column;

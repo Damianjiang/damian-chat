@@ -15,7 +15,6 @@
 
         <div class="text-body-small text-medium-emphasis mt-2 text-center">{{ hint }}</div>
 
-        <!-- 扫到用户名片 -->
         <v-sheet v-if="scannedUser" border class="mt-3 pa-3 rounded">
           <div class="d-flex align-center">
             <user-avatar class="mr-3" :nickname="scannedUser.nickname" :size="44" :src="scannedUser.avatar" />
@@ -57,6 +56,7 @@
 
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
+  import { MediaPermissionError, requestCameraStream, translateMediaError } from '@/lib/permissions'
   import UserAvatar from '@/components/UserAvatar.vue'
   import { useAuthStore } from '@/stores/auth'
   import { useContactsStore } from '@/stores/contacts'
@@ -93,33 +93,45 @@
   let canvas: HTMLCanvasElement | null = null
   let busy = false
 
+  let session = 0
+
   function toast (msg: string) {
     snackMsg.value = msg
     snack.value = true
   }
 
   async function start () {
+    hint.value = t('scan.hint')
+    const seq = ++session
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 } },
-        audio: false,
-      })
+
+      const s = await requestCameraStream()
+      if (seq !== session || !props.modelValue) {
+        for (const t of s.getTracks()) t.stop()
+        return
+      }
+      stream = s
       if (videoEl.value) {
         videoEl.value.srcObject = stream
         await videoEl.value.play().catch(() => {})
       }
+      if (seq !== session || !props.modelValue) {
+        stop()
+        return
+      }
       canvas = document.createElement('canvas')
       loop()
-    } catch {
-      hint.value = t('scan.cam.fail')
+    } catch (err) {
+      if (seq !== session) return
+      const code = err instanceof MediaPermissionError ? err.code : 'unknown'
+      hint.value = translateMediaError(code, 'cam')
     }
   }
 
   function loop () {
     if (!stream) return
     const video = videoEl.value
-    // 降到 ~8fps + 把帧缩到 480px 再识别：此前每帧全分辨率(≈1280) getImageData 跑 jsQR，
-    // 低端机 CPU 被持续打满、摄像头发热。识别延迟可接受（码通常离镜头很近）。
+
     const now = performance.now()
     if (now - lastDecode < 120) {
       raf = requestAnimationFrame(loop)
@@ -147,17 +159,15 @@
   }
 
   async function handleResult (text: string) {
-    // 识别成功即停：若重启扫描，同一张码仍在摄像头前会立即再次命中，
-    // 造成 stop→api→start 死循环反复请求
+
     stop()
-    // 用户名片
     const userMatch = /^wxapp:\/\/user\/(.+)$/.exec(text)
     if (userMatch) {
       try {
         const res = await api.get(`/users/${userMatch[1]}`)
         scannedUser.value = res.data
         hint.value = t('scan.card')
-        // 保持停止状态展示资料卡；关闭/添加后由 close 收尾
+
       } catch {
         toast(t('scan.unknown'))
         close()
@@ -187,8 +197,12 @@
   }
 
   function stop () {
+    session++
     cancelAnimationFrame(raf)
     raf = 0
+    if (videoEl.value) {
+      try { videoEl.value.srcObject = null } catch {  }
+    }
     if (stream) {
       for (const t of stream.getTracks()) t.stop()
     }

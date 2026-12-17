@@ -23,7 +23,7 @@
         @click="navigate(item.to)"
       >
         <div class="wx-rail-inner">
-          <v-icon :color="isRailActive(item) ? 'primary' : undefined" :icon="item.icon" size="22" />
+          <v-icon :class="isRailActive(item) ? 'text-primary' : ''" :icon="item.icon" size="22" />
           <span class="wx-rail-label">{{ item.label }}</span>
         </div>
       </v-list-item>
@@ -31,10 +31,10 @@
   </v-navigation-drawer>
 
   <v-main class="wx-main">
-    <!-- 手机（<768）：单页 + 底部 tab -->
+
     <template v-if="mode === 'page'">
       <v-sheet class="wx-phone-page" flat>
-        <!-- 方向感知：进详情 = 推入(push)，返回 = 推出(pop)，底部 tab 平级切换 = 淡入 -->
+
         <transition appear :name="phoneTransition">
           <component :is="phoneComponent" :key="phoneKey" class="wx-panes wx-scroll" />
         </transition>
@@ -52,13 +52,9 @@
       </v-bottom-navigation>
     </template>
 
-    <!-- iPad / 电脑：中列 + 右列（用 flex 容器，避免 v-row/v-col 的栅格约束） -->
     <div v-else class="wx-columns" :class="{ 'wx-columns--moments': momentsWide }">
       <div v-if="!momentsWide" class="wx-middle-col" :class="wxMiddleClass">
-        <!-- keep-alive：切走再切回秒开（保留滚动位置与已加载数据），不再每次整棵重挂载重新拉 -->
-        <!-- ★ Vue3 正确顺序：keep-alive 包 transition，transition 直接包要切换的组件。
-             之前写成 <transition><keep-alive>...</keep-alive></transition>，transition 外层只看到
-             keep-alive 一个子节点，不会给每个 section 组件加过渡类 → 部分子页切换无动画。 -->
+
         <keep-alive>
           <transition appear name="wx-fade">
             <component :is="sectionPane" :key="section" class="wx-panes wx-scroll" />
@@ -67,7 +63,7 @@
       </div>
 
       <div class="wx-right-col">
-        <!-- 朋友圈铺满模式：feed 直接渲染进大区域（隐藏窄中列，利用满整个宽度） -->
+
         <template v-if="momentsWide">
           <keep-alive>
             <transition appear name="wx-fade">
@@ -84,7 +80,7 @@
 
         <template v-else>
           <v-sheet class="wx-placeholder d-flex flex-column align-center justify-center" flat>
-            <!-- 空状态：给一点引导文案，不再是一片死白 -->
+
             <div class="wx-empty-art">
               <v-icon color="primary" :icon="placeholderIcon" size="64" />
             </div>
@@ -97,7 +93,6 @@
     </div>
   </v-main>
 
-  <!-- 大面号引导：新号首次登录提示改大面号（改过/点稍后都不再弹） -->
   <v-dialog v-model="wxidPromptOpen" persistent max-width="360">
     <v-card class="pa-2">
       <v-card-title class="text-body-large font-weight-medium">{{ t('shell.wxid.prompt.title') }}</v-card-title>
@@ -111,14 +106,23 @@
           :placeholder="t('shell.wxid.prompt.ph')"
           variant="solo"
         />
+        <div v-if="wxidError" class="text-body-small text-error mt-2">{{ wxidError }}</div>
       </v-card-text>
       <v-card-actions>
+        <v-btn variant="text" @click="ackWxidPrompt">{{ t('shell.wxid.prompt.later') }}</v-btn>
         <v-spacer />
-        <!-- 强制设置：新用户必须先定大面号才能继续使用（随机号/账号名的坑都堵住） -->
-        <v-btn color="primary" :disabled="!/^[a-z][a-z0-9_-]{5,19}$/.test(wxidInput)" @click="saveWxid">{{ t('common.confirm') }}</v-btn>
+
+        <v-btn
+          color="primary"
+          :loading="wxidBusy"
+          :disabled="!/^[a-z][a-z0-9_-]{5,19}$/.test(wxidInput)"
+          @click="saveWxid"
+        >{{ t('common.confirm') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
+
+  <slider-captcha ref="wxidSliderRef" @success="onWxidSliderPass" @close="onWxidSliderClose" />
 </template>
 
 <script setup lang="ts">
@@ -129,15 +133,8 @@
   import { layoutMode } from '@/lib/device'
   import { t } from '@/lib/i18n'
   import { useAuthStore } from '@/stores/auth'
+  import SliderCaptcha from '@/components/SliderCaptcha.vue'
 
-  /**
-   * pane chunk 加载中的极简占位（三颗呼吸点）：只在空闲预取没赶上首跳时短暂出现。
-   *
-   * ★ 全部用**内联样式**写死，不依赖 wechat.scss 是否已加载。
-   *   之前只挂 class，一旦样式表加载慢/被旧缓存顶掉，三个 `display:block` 的
-   *   span 就会各占一行 → 用户看到的是「竖着的呼吸点」。
-   *   内联 row + nowrap + 固定尺寸，任何情况下都是横排三点。
-   */
   const DOT_BASE: Record<string, string> = {
     display: 'block',
     flex: '0 0 auto',
@@ -174,16 +171,6 @@
     },
   })
 
-  /**
-   * 面板全部异步加载：此前 16 个 pane 静态打进 shell 主 chunk，登录后整包解析
-   * （连带 qrcode/jsqr 等 lib 一起进首屏）。拆开后随用随取，老手机内存与解析开销大幅下降。
-   * 两处配套防止「进页面闪白」：
-   *  ① shell 挂载后空闲时段把全部 pane chunk 预取完（总增量约 200KB，空闲网络秒完），
-   *     之后每次切页都是本地即时渲染，不再出现「白屏等 chunk」；
-   *  ② defineAsyncComponent 带 delay 200ms 的加载态——极端慢网下首跳也是淡入
-   *     loading 而不是白板。
-   * chunk 加载失败由 router 里全局 vite:preloadError 自愈（整页刷新）兜底。
-   */
   const paneLoaders: Array<() => Promise<any>> = []
   const pane = (load: () => Promise<any>) => {
     paneLoaders.push(load)
@@ -216,9 +203,8 @@
     favorites: pane(() => import('@/views/panes/FavoritesPane.vue')),
   }
 
-  // 空闲预取全部 pane chunk：fetchpriority=low 的 modulepreload，不阻塞交互
   const prefetchPanes = () => {
-    for (const load of paneLoaders) load().catch(() => { /* 预取失败等真实导航自愈 */ })
+    for (const load of paneLoaders) load().catch(() => {  })
   }
   const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback
   if (idle) idle(prefetchPanes)
@@ -227,10 +213,6 @@
   const route = useRoute()
   const router = useRouter()
 
-  /**
-   * 三端布局：统一在 lib/device.ts 判定（UA + 触点 + 断点），
-   * shell 与各 pane 的返回按钮显隐共用同一份 layoutMode / isPageMode。
-   */
   const mode = layoutMode
 
   const section = computed(() => (route.meta.section as string) ?? 'chat')
@@ -239,27 +221,12 @@
 
   const sectionPane = computed(() => sectionPanes[section.value] ?? sectionPanes.chat)
   const detailPane = computed(() => (detail.value ? detailPanes[detail.value] : undefined))
-  /** 手机整页切换的过渡 key：section + detail 任一变化即重放过渡 */
+
   const phoneKey = computed(() => `${section.value}:${detail.value ?? ''}`)
 
-  /**
-   * 多栏（iPad/电脑）右列详情面板的 key：
-   *   - 联系人详情（detail=contact）：detail + 目标 id 一起做 key，换联系人必然重挂
-   *     （/contacts/A → /contacts/B 之前 key 都是 'contact' 不重挂、onMounted 不重跑 →
-   *      右栏停在第一个人，表现为「电脑端通讯录只能点一个人」；重挂后行为与手机端一致）。
-   *   - 其它详情（chat/group/moments/settings…）：仍只按 detail 类型，保持 ChatDetailPane
-   *     等"同类型复用 + watch 切会话"的秒开体验不变，避免把聊天切会话也变成整体重挂。
-   */
   const detailKey = computed(() =>
     detail.value === 'contact' ? `${detail.value}:${route.params.id ?? ''}` : (detail.value ?? ''))
 
-  /**
-   * 手机端过渡方向（iOS 式）：
-   *   列表 → 详情   用 wx-push（新页从右缘整页推入，旧页左退）
-   *   详情 → 列表   用 wx-pop（方向相反，读起来才是"返回"）
-   *   底部 tab 平级切换 用 wx-fade（不是层级变化，推入会显得很怪）
-   * 监听在渲染前（pre-flush）执行，过渡启动时 name 已是新值。
-   */
   const phoneTransition = ref('wx-fade')
   watch(() => [section.value, detail.value ?? ''] as [string, string], ([, nd], [, od]) => {
     if (nd && !od) phoneTransition.value = 'wx-push'
@@ -267,7 +234,6 @@
     else phoneTransition.value = 'wx-fade'
   })
 
-  /** 手机上：detail 路由 → 整页详情；否则整页 section */
   const phoneComponent = computed(() => {
     if (detail.value) return detailPanes[detail.value]
     return sectionPane.value
@@ -277,7 +243,6 @@
     router.push(to)
   }
 
-  /* ---------------- 底部导航（手机） ---------------- */
   const bottomItems = computed(() => [
     { icon: 'mdi-chat-outline', label: t('nav.chat'), to: '/chat' },
     { icon: 'mdi-account-multiple', label: t('nav.contacts'), to: '/contacts' },
@@ -287,7 +252,6 @@
 
   const bottomTab = computed(() => `/${section.value}`)
 
-  /* ---------------- 顶部 tabs（iPad two） ---------------- */
   const topTabs = computed(() => [
     { label: t('nav.chat'), value: '/chat' },
     { label: t('nav.contacts'), value: '/contacts' },
@@ -301,7 +265,6 @@
     set: (v: string) => router.push(v),
   })
 
-  /* ---------------- 左侧 rail（电脑 three） ---------------- */
   const railItems = computed(() => [
     { icon: 'mdi-chat-outline', label: t('nav.chat'), to: '/chat', prefix: '/chat' },
     { icon: 'mdi-account-multiple', label: t('nav.contacts'), to: '/contacts', prefix: '/contacts' },
@@ -316,18 +279,12 @@
 
   const wxMiddleClass = computed(() => (mode.value === 'three' ? 'wx-mid-3' : 'wx-mid-2'))
 
-  /**
-   * 多栏（iPad/电脑）下，朋友圈 feed 铺满右边主区域（隐藏窄中列 + 相机占位图），
-   * 卡片能利用整个宽度，不再浪费大片空白。手机端（page）不变。
-   * 仅在朋友圈列表页生效；朋友圈详情（detail=moments）仍走右侧详情列。
-   */
   const momentsWide = computed(() =>
     mode.value !== 'page'
     && section.value === 'moments'
     && detail.value !== 'moments',
   )
 
-  /** 右列占位：按当前栏目给出不同引导文案 */
   const placeholderMap: Record<string, { icon: string, key: string }> = {
     chat: { icon: 'mdi-chat-outline', key: 'shell.empty.chat' },
     contacts: { icon: 'mdi-account-outline', key: 'shell.empty.contacts' },
@@ -338,7 +295,7 @@
   }
 
   const placeholderIcon = computed(() => placeholderMap[section.value]?.icon ?? 'mdi-chat-outline')
-  /** 空状态副标题：告诉用户下一步做什么，而不是留一片空白 */
+
   const placeholderHint = computed(() => {
     switch (section.value) {
       case 'chat': return t('shell.empty.chat.hint')
@@ -355,31 +312,75 @@
 
 const auth = useAuthStore()
 
-/* ---------------- 大面号引导弹窗 ---------------- */
 const wxidPromptOpen = ref(false)
 const wxidInput = ref('')
+
+const wxidError = ref('')
+
+const wxidBusy = ref(false)
+
+const wxidPassToken = ref('')
+const wxidSliderRef = ref<{ open: () => void } | null>(null)
 watch(() => auth.user, u => {
   wxidPromptOpen.value = !!u && u.wxIdPrompted === false
 }, { immediate: true })
 
-async function saveWxid () {
+function sleep (ms: number) { return new Promise<void>(r => setTimeout(r, ms)) }
+
+async function submitWxid (passToken?: string) {
+  if (wxidBusy.value) return
+  wxidBusy.value = true
+  wxidError.value = ''
   try {
-    const me = (await api.put('/users/me/wxid', { wxId: wxidInput.value })).data
+    const me = (await api.put('/users/me/wxid', { wxId: wxidInput.value.trim(), passToken })).data
+    // 用服务端返回的新用户值覆盖本地，避免 wxIdPrompted 仍为 false 导致每次打开都弹
     auth.user = { ...auth.user!, ...me }
+    wxidPassToken.value = ''
     wxidPromptOpen.value = false
-  } catch (e: unknown) {
-    // 冷却/重名等错误：提示后关闭（用户可在设置里再改）
-    console.warn('[wxid]', e)
-    wxidPromptOpen.value = false
+  } catch (error: any) {
+    const needCaptcha = !!error?.response?.data?.needCaptcha
+    wxidPassToken.value = ''
+    if (needCaptcha) {
+      wxidSliderRef.value?.open()
+      return
+    }
+    wxidError.value = error?.response?.data?.error ?? t('common.save.fail')
+  } finally {
+    wxidBusy.value = false
   }
+}
+
+function saveWxid () {
+  wxidError.value = ''
+  void submitWxid()
+}
+
+const wxidReplaying = ref(false)
+
+async function onWxidSliderPass (token: string) {
+  if (wxidBusy.value || wxidReplaying.value) return
+  wxidReplaying.value = true
+  wxidPassToken.value = token
+  try {
+
+    await sleep(1500)
+    await submitWxid(wxidPassToken.value)
+  } finally {
+    wxidReplaying.value = false
+  }
+}
+
+function onWxidSliderClose () {
+  wxidPassToken.value = ''
 }
 
 async function ackWxidPrompt () {
   wxidPromptOpen.value = false
+  wxidError.value = ''
   try {
     const me = (await api.put('/users/me/wxid-prompt-ack')).data
     auth.user = { ...auth.user!, ...me }
-  } catch { /* 忽略 */ }
+  } catch {  }
 }
 </script>
 
@@ -398,7 +399,6 @@ async function ackWxidPrompt () {
   border-right: 1px solid rgb(var(--v-theme-wechat-divider, #e5e5e5));
 }
 
-/* rail 项：图标在上、文字在下（PC 端样式），文字不裁切 */
 .wx-rail-item {
   padding: 0 !important;
   min-width: 0 !important;
@@ -407,7 +407,6 @@ async function ackWxidPrompt () {
   overflow: hidden;
 }
 
-/* 选中态：浅灰底 + 主色文字（不再是绿色大色块） */
 .wx-rail-item.v-list-item--active {
   background: rgb(var(--v-theme-on-surface), 0.06);
 }
@@ -423,7 +422,6 @@ async function ackWxidPrompt () {
   padding: 0 !important;
 }
 
-/* 图标在上、文字在下（PC 端样式），文字不裁切 */
 .wx-rail-inner {
   display: flex;
   flex-direction: column;
@@ -444,25 +442,21 @@ async function ackWxidPrompt () {
 
 .wx-main {
   position: relative;
-  /* 关键：v-main 默认高度自适应，导致下游 height:100% 全部失效，
-     聊天区被内容撑高、输入框被挤出视口。这里锁死为可视区高度并允许内部滚动。 */
+
   height: calc(100dvh - var(--v-app-bar-height, 0px));
   min-height: 0;
   overflow: hidden;
 }
 
 .wx-phone-page {
-  /* 撑满 .v-main 内容区（已扣除顶栏/底部导航的布局内边距），高度自适应 */
-  position: relative; /* 过渡期间两页绝对定位叠放的参照系 */
+
+  position: relative;
   height: 100%;
   min-height: 0;
   max-height: 100%;
   overflow: hidden;
 }
 
-/* ★ 之前这里是 flex 常规流：过渡期间新旧两页同时存在，会各占一半高度，
-   于是每次切页都先"矮一半"再弹回 —— 这是切页观感最差的主因。
-   改成绝对定位叠放后，两页共享同一块坐标，互不挤压（与中列/右列一致）。 */
 .wx-phone-page > .wx-panes {
   position: absolute;
   inset: 0;
@@ -486,7 +480,6 @@ async function ackWxidPrompt () {
   overflow: hidden;
 }
 
-/* 中列宽度：保证列表/通讯录/设置能完整显示标题与搜索框 */
 .wx-mid-2 {
   flex: 1 1 360px;
   min-width: 320px;
@@ -503,11 +496,10 @@ async function ackWxidPrompt () {
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid rgb(var(--v-theme-wechat-divider, #e5e5e5));
-  /* 让过渡期并存的新旧两页同坐标叠放（绝对定位），避免普通流撑高导致布局跳动 */
+
   position: relative;
 }
 
-/* 过渡子级叠放：进入/离开的两页占同一块坐标，互不推挤 */
 .wx-middle-col > .wx-panes,
 .wx-right-col > .wx-panes {
   position: absolute;
@@ -520,8 +512,6 @@ async function ackWxidPrompt () {
   min-width: 0;
 }
 
-/* 朋友圈铺满模式：中列隐藏后右列占满全宽，feed 从左紧贴 rail 一直铺到右边，
-   消除 rail 与 feed 之间的大片白空档（原来居中 760px 会留左右白缝） */
 .wx-columns--moments .wx-right-col > .wx-panes {
   left: 0;
   right: 0;
@@ -544,7 +534,6 @@ async function ackWxidPrompt () {
   background: rgb(var(--v-theme-surface));
 }
 
-/* 空状态：柔和的圆形底衬 + 两行文案 */
 .wx-empty-art {
   display: flex;
   align-items: center;

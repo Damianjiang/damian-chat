@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for taking the time to file a bug. / 感谢反馈，请尽量填写完整，便于定位。
-        **Never post passwords, tokens, or `admin.key` / 请勿贴出密码、令牌或 admin.key。**
+        **Never post passwords, tokens, keys, or private data / 请勿贴出密码、令牌、密钥或隐私数据。**
   - type: textarea
     id: what-happened
     attributes:

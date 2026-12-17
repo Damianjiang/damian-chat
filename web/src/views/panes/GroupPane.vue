@@ -6,7 +6,7 @@
     </div>
 
     <div class="flex-grow-1 overflow-y-auto wx-scroll">
-      <!-- 成员宫格（人数过多自动折叠，点「查看全部」展开；点头像查资料卡） -->
+
       <div class="wx-member-sec pa-3">
         <div class="wx-member-sec-head d-flex align-center justify-space-between">
           <span class="text-body-small text-medium-emphasis">{{ t('group.member.count', { n: group?.members?.length ?? 0 }) }}</span>
@@ -48,7 +48,6 @@
         </div>
       </div>
 
-      <!-- 群资料 -->
       <v-list bg-color="surface" class="wx-group-list" lines="two">
         <v-list-item @click="canManage ? openAvatarDialog() : null">
           <template #prepend>
@@ -90,7 +89,6 @@
         </v-list-item>
       </v-list>
 
-      <!-- 消息设置 -->
       <v-list bg-color="surface" class="wx-group-list mt-3">
         <v-list-item>
           <template #prepend><v-icon icon="mdi-bell-off-outline" /></template>
@@ -152,9 +150,8 @@
           <template #append><v-icon icon="mdi-chevron-right" /></template>
         </v-list-item>
 
-        <!-- 全员禁言（QQ 式）：开启后普通成员不能发言，群主/管理员不受限 -->
         <v-list-item v-if="canManage">
-          <template #prepend><v-icon icon="mdi-volume-off" />   <!-- 图标库无 megaphone-off，volume-off 语义一致 --></template>
+          <template #prepend><v-icon icon="mdi-volume-off" />   </template>
           <v-list-item-title>{{ t('group.muteAll') }}</v-list-item-title>
           <v-list-item-subtitle>{{ t('group.muteAll.desc') }}</v-list-item-subtitle>
           <template #append>
@@ -170,7 +167,6 @@
         </v-list-item>
       </v-list>
 
-      <!-- 危险操作 -->
       <v-list bg-color="surface" class="wx-group-list mt-3">
         <v-list-item v-if="isOwner" @click="transferSheet = true">
           <template #prepend><v-icon icon="mdi-crown-outline" /></template>
@@ -195,7 +191,6 @@
       </div>
     </div>
 
-    <!-- 成员操作面板 -->
     <v-bottom-sheet v-model="memberSheet">
       <v-card class="pa-2">
         <div class="d-flex align-center pa-3">
@@ -263,7 +258,6 @@
       </v-card>
     </v-bottom-sheet>
 
-    <!-- 编辑群名称 / 公告 / 本群昵称 -->
     <v-dialog v-model="editDialog" max-width="340">
       <v-card>
         <v-card-title class="text-body-large">{{ editTitle }}</v-card-title>
@@ -306,7 +300,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 群头像：群主/管理员选图上传（/files/upload kind=avatar 拿 fileId 再 PUT 群） -->
     <v-dialog v-model="avatarDialog" max-width="320">
       <v-card>
         <v-card-title class="text-body-large">{{ t('group.avatar') }}</v-card-title>
@@ -337,7 +330,7 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <!-- 隐藏文件选择器：群头像专用 -->
+
     <input
       ref="avatarInput"
       type="file"
@@ -346,7 +339,6 @@
       @change="onAvatarFile"
     >
 
-    <!-- 邀请成员 -->
     <v-bottom-sheet v-model="inviteSheet" max-width="440" scrollable>
       <v-card class="pa-2">
         <div class="text-title-small pa-2">{{ t('group.invite.friends') }}</div>
@@ -366,7 +358,6 @@
       </v-card>
     </v-bottom-sheet>
 
-    <!-- 转让群主 -->
     <v-bottom-sheet v-model="transferSheet" max-width="440" scrollable>
       <v-card class="pa-2">
         <div class="text-title-small pa-2">{{ t('group.transfer.pick') }}</div>
@@ -389,7 +380,6 @@
       </v-card>
     </v-bottom-sheet>
 
-    <!-- 加群申请审批（群主/管理员；open 群无待审批、approve 群等群主点头） -->
     <v-bottom-sheet v-model="joinSheet" max-width="440" scrollable>
       <v-card class="pa-2">
         <div class="text-title-small pa-2">{{ t('group.join.requests') }}</div>
@@ -422,7 +412,6 @@
       </v-card>
     </v-bottom-sheet>
 
-    <!-- 加群方式（QQ 式四选一）+ 入群问题 -->
     <v-dialog v-model="policyDialog" max-width="380">
       <v-card>
         <v-card-title class="text-body-large">{{ t('group.join.policy') }}</v-card-title>
@@ -464,7 +453,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 禁言时长（QQ 式：限时 / 永久 / 解除） -->
     <v-dialog v-model="muteDialog" max-width="300">
       <v-card>
         <v-card-title class="text-body-large">{{ t('group.mute.pick', { name: muteTarget?.nickname ?? '' }) }}</v-card-title>
@@ -481,7 +469,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 审批拒绝：可附理由（将通知申请人） -->
     <v-dialog v-model="rejectDialog" max-width="340">
       <v-card>
         <v-card-title class="text-body-large">{{ t('group.join.reject.title') }}</v-card-title>
@@ -505,7 +492,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 退出群聊确认 -->
     <v-dialog v-model="confirmLeave" max-width="320">
       <v-card class="pa-4">
         <div class="text-title-large">{{ t('group.leave.confirm') }}</div>
@@ -521,7 +507,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 移出成员确认 -->
     <v-dialog v-model="confirmRemove" max-width="320">
       <v-card class="pa-4">
         <div class="text-title-large">{{ t('group.remove.confirm') }}</div>
@@ -537,7 +522,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 解散确认 -->
     <v-dialog v-model="confirmDissolve" max-width="320">
       <v-card class="pa-4">
         <div class="text-title-large">{{ t('group.dissolve.confirm') }}</div>
@@ -549,7 +533,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 设置头衔（群主/管理员为任意成员单独设置，空 = 清除） -->
     <v-dialog v-model="titleDialog" max-width="340">
       <v-card>
         <v-card-title class="text-body-large">{{ t('group.title.set') }}</v-card-title>
@@ -589,6 +572,8 @@
   import { fileUrl } from '@/lib/files'
   import { compressImage } from '@/lib/imgCompress'
   import { t } from '@/lib/i18n'
+  import { copyText } from '@/lib/clipboard'
+  import { uploadSmart } from '@/lib/upload'
   import { avatarColor } from '@/lib/utils'
   import { isPageMode } from '@/lib/device'
   import { useAuthStore } from '@/stores/auth'
@@ -621,20 +606,16 @@
   const myRole = computed(() => group.value?.members.find(m => m.userId === meId.value)?.role ?? 'member')
   const canManage = computed(() => myRole.value === 'owner' || myRole.value === 'admin')
 
-  /** 当前会话（置顶/免打扰开关的数据源，与聊天列表同源） */
   const conv = computed(() => convStore.sessions.find(s => s.kind === 'group' && s.memberId === groupId.value))
 
   const myGroupNick = computed(() =>
     group.value?.members.find(m => m.userId === meId.value)?.groupNick ?? '')
 
-  /** 可邀请：联系人里且还不是群成员的 */
   const inviteCandidates = computed(() => {
     const memberIds = new Set((group.value?.members ?? []).map(m => m.userId))
     return contacts.items.filter(c => c.user && !memberIds.has(c.user.id))
   })
 
-  /* ---------- 成员宫格：人数过多自动折叠（默认显示前 N 人，点「查看全部」展开） ---------- */
-  /** 折叠态默认最多显示的人数；超过则收起，露出「查看全部 X 人」。移除模式下强制展开。 */
   const MAX_COLLAPSED = 8
   const showAllMembers = ref(false)
   const membersTotal = computed(() => (group.value?.members ?? []).length)
@@ -650,9 +631,6 @@
     convStore.loadSessions().catch(() => {})
   })
 
-  /** 会话切换守卫：pane 不按 id 重挂载（:key=detail），快速 A→B 切换时
-   *  慢的旧响应会把 A 的群数据渲染到 B 的页面下。与 ChatDetailPane 的
-   *  convSwitchSeq 同款令牌：过期运行直接放弃写状态。 */
   let loadSeq = 0
   async function load () {
     const seq = ++loadSeq
@@ -669,7 +647,6 @@
     }
   }
 
-  /* ---------------- 群头像：选图上传（/files/upload kind=avatar → fileId → PUT 群） ---------------- */
   const avatarDialog = ref(false)
   const avatarBusy = ref(false)
   const avatarUploaded = ref('')
@@ -701,8 +678,7 @@
     if (file.size > 5 * 1024 * 1024) {
       snackMsg.value = t('group.avatar.tooBig'); snack.value = true; return
     }
-    // 头像显示极小：上传前压到长边 640，相机原图不再全尺寸入库/传输
-    // 群头像同样 256 封顶（见 ProfilePane 同处注释：640 对头像来说纯属浪费带宽）
+
     const upload = await compressImage(file, 256)
     if (avatarObjectUrl) { URL.revokeObjectURL(avatarObjectUrl); avatarObjectUrl = '' }
     avatarObjectUrl = URL.createObjectURL(upload)
@@ -710,14 +686,9 @@
 
     avatarBusy.value = true
     try {
-      const form = new FormData()
-      form.append('file', upload)
-      form.append('kind', 'avatar')
-      const res = await api.post('/files/upload', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-      const id = (res.data as { id?: string })?.id
-      if (!id) throw new Error('上传未返回 fileId')
+      const meta = await uploadSmart(upload, { kind: 'avatar' })
+      const id = meta.id
+      if (!id) throw new Error(t('upload.noFileId'))
       avatarUploaded.value = id
       const blob = await fileUrl(id).catch(() => '')
       if (blob) {
@@ -755,13 +726,12 @@
     }
   }
 
-  /* ---------------- 成员操作 ---------------- */
   const memberSheet = ref(false)
-  /* 加群申请（群主/管理员审批 QQ 式） */
+
   const joinSheet = ref(false)
   const joinBusy = ref(false)
   const joinList = ref<{ userId: string, nickname: string, note: string, at: string }[]>([])
-  /** 我的入群方式切换走 setJoinPolicy；审批操作走 acceptJoin/rejectJoin（后端仅群主/管理员，非成员 404/403） */
+
   const activeMember = ref<GroupMember | null>(null)
 
   function onMemberTap (m: GroupMember) {
@@ -779,8 +749,7 @@
       askRemove(m)
       return
     }
-    // 普通成员：一点直达对方资料卡（不再套一层底部弹窗）。
-    // 管理员/群主：开底部操作面板（置顶「查看资料」+ 管理动作）。
+
     if (canManage.value && m.userId !== meId.value) {
       activeMember.value = m
       memberSheet.value = true
@@ -789,7 +758,6 @@
     }
   }
 
-  /** 底部面板里的「查看资料」与宫格直达共用：切到该成员的资料卡页。 */
   function viewProfileFor (m: GroupMember) {
     memberSheet.value = false
     const id = m.userId
@@ -816,8 +784,6 @@
     }
   }
 
-  /* 旧的单开关禁言已由「禁言时长对话框」（applyMute）取代 */
-
   function askRemove (m: GroupMember) {
     pendingRemove.value = m
     memberSheet.value = false
@@ -841,7 +807,6 @@
     }
   }
 
-  /* ---------------- 编辑：群名称 / 公告 / 本群昵称 ---------------- */
   const editDialog = ref(false)
   const editKind = ref<'name' | 'notice' | 'groupNick'>('name')
   const editValue = ref('')
@@ -872,7 +837,6 @@
     }
   }
 
-  /* ---------------- 设置头衔（群主/管理员为成员单独设置） ---------------- */
   const titleDialog = ref(false)
   const titleTarget = ref<GroupMember | null>(null)
   const titleValue = ref('')
@@ -899,7 +863,6 @@
     }
   }
 
-  /* ---------------- 会话开关：免打扰 / 置顶 ---------------- */
   async function setFlag (flag: 'muted' | 'pinned', value: boolean) {
     if (!conv.value) return
     try {
@@ -911,20 +874,13 @@
     }
   }
 
-  /* ---------------- 复制群号 / 入群方式（QQ 式加群：开放 or 需审批） ---------------- */
   async function copyGroupId () {
-    try {
-      await navigator.clipboard.writeText(groupId.value)
-      snackMsg.value = t('group.copy.ok')
-      snack.value = true
-    } catch {
-      // 剪贴板 API 不可用（非安全上下文）时回退到传统方式
-      snackMsg.value = t('group.copy.fail')
-      snack.value = true
-    }
+    // 手机通过局域网 http:// 访问时 navigator.clipboard 不可用，copyText 会回退到 execCommand
+    const ok = await copyText(groupId.value)
+    snackMsg.value = ok ? t('group.copy.ok') : t('group.copy.fail')
+    snack.value = true
   }
 
-  /* ---------- 加群方式（QQ 式四选一）+ 入群问题 ---------- */
   const policyDialog = ref(false)
   const policyDraft = ref<'open' | 'approve' | 'question' | 'none'>('approve')
   const policyQuestion = ref('')
@@ -972,7 +928,6 @@
     }
   }
 
-  /* ---------- 全员禁言（QQ 式） ---------- */
   async function setMuteAll (v: boolean) {
     try {
       await api.put(`/groups/${groupId.value}`, { muteAll: v })
@@ -985,7 +940,6 @@
     }
   }
 
-  /* ---------- 成员禁言：永久 / 限时（QQ 式时长） ---------- */
   const muteDialog = ref(false)
   const muteTarget = ref<GroupMember | null>(null)
   const MUTE_DURATIONS = [
@@ -1030,7 +984,6 @@
     }
   }
 
-  /* ---------- 审批拒绝：可附理由（理由会以系统消息通知申请人，QQ 式） ---------- */
   const rejectDialog = ref(false)
   const rejectUserId = ref('')
   const rejectReason = ref('')
@@ -1041,7 +994,6 @@
     rejectDialog.value = true
   }
 
-  /* ---------------- 加群申请审批（群主/管理员；后端非管理者 404） ---------------- */
   async function openJoinSheet () {
     joinSheet.value = true
     joinBusy.value = true
@@ -1066,7 +1018,7 @@
       if (group.value) group.value.joinPending = joinList.value.length
       snackMsg.value = t('group.join.accepted')
       snack.value = true
-      // 刷新群成员（新成员进来）
+
       await load()
     } catch (error: any) {
       snackMsg.value = error?.response?.data?.error ?? t('common.op.fail')
@@ -1093,10 +1045,8 @@
     }
   }
 
-  /* ---------------- 其它 ---------------- */
   function findHistory () {
-    // conv 未就绪时绝不能拿 groupId 顶替会话 id —— 那会打开一个不存在的会话，
-    // 聊天页拉到空列表还带 search 参数，用户看到的是「坏了」而不是「还没聊天」。
+    // conv 未就绪时绝不能拿 groupId 顶替会话 id —— 那会打开一个不存在的会话，聊天页拉到空列表还带 search 参数，用户看到的是「坏了」而不是「还没聊天」。
     const id = conv.value?.id
     if (!id) {
       snackMsg.value = t('group.no.history')
@@ -1121,7 +1071,6 @@
   }
 
   async function transfer (userId: string) {
-    // 转让群主不可撤销：此前列表里一触碰发，误触即丢群主。与其他危险操作同规先确认
     const name = group.value?.members.find(x => x.userId === userId)?.nickname ?? ''
     if (!(await confirm({ text: t('group.transfer.confirm', { name }), danger: true }))) return
     try {
@@ -1167,18 +1116,18 @@
   }
 
   function goBack (toListOnly = false) {
-    // 群已退出/解散：会话已不存在，强制回列表。
+
     if (toListOnly) {
       router.push({ name: 'chat' })
       return
     }
-    // 从群会话详情页跳进本页时 query 带 convId → 直接回那个会话页。
+
     const convId = String(route.query.convId ?? '')
     if (convId) {
       router.replace({ name: 'chat-detail', params: { id: convId } })
       return
     }
-    // 无 convId（如从别处直达本页）：按群 id 反查该群会话，回到群聊天而非首页。
+
     const conv = convStore.sessions.find(s => s.kind === 'group' && s.memberId === groupId.value)
     if (conv) {
       router.replace({ name: 'chat-detail', params: { id: conv.id } })
@@ -1297,7 +1246,6 @@
   white-space: nowrap;
 }
 
-/* 头衔徽标（群主/管理员为成员单独设置，如「群管」「元老」） */
 .wx-title-badge {
   position: absolute;
   bottom: -6px;
@@ -1320,9 +1268,7 @@
 }
 
 .wx-row-value {
-  /* 用 min(视口, 固定值) 而非纯 vw：vw 是「视口」宽，但本页在电脑/iPad 上只占右侧一列，
-     55vw 会超出该列实际宽度 → 值文本被挤进开关/箭头区。限到「45vw 与 220px 里更小的那个」：
-     手机整页（= 视口）时 45vw 生效，电脑窄列时 220px 生效。 */
+
   max-width: min(45vw, 220px);
   margin-left: 12px;
 }

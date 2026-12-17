@@ -11,7 +11,15 @@
         @contextmenu.prevent="onContextMenu(s, $event)"
       >
         <template #prepend>
+          <span
+            v-if="s.kind === 'system'"
+            class="wx-sys-avatar"
+            :style="{ width: avatarSize + 'px', height: avatarSize + 'px' }"
+          >
+            <v-icon color="white" icon="mdi-bullhorn" :size="avatarSize * 0.5" />
+          </span>
           <user-avatar
+            v-else
             :alt="s.title"
             :nickname="s.title"
             :size="avatarSize"
@@ -21,7 +29,7 @@
 
         <template #title>
           <div class="d-flex align-center">
-            <span class="text-truncate">{{ s.title }}</span>
+            <span class="text-truncate">{{ titleOf(s) }}</span>
 
             <v-icon
               v-if="s.muted"
@@ -78,7 +86,7 @@
             <template #append><v-icon :icon="menuSession.pinned ? 'mdi-pin-off' : 'mdi-pin'" /></template>
           </v-list-item>
 
-          <v-list-item @click="mute(!menuSession.muted)">
+          <v-list-item v-if="menuSession.kind !== 'system'" @click="mute(!menuSession.muted)">
             <v-list-item-title>{{ menuSession.muted ? t('sess.unmute') : t('sess.mute') }}</v-list-item-title>
             <template #append><v-icon :icon="menuSession.muted ? 'mdi-volume-off' : 'mdi-volume-high'" /></template>
           </v-list-item>
@@ -88,6 +96,11 @@
           <v-list-item @click="clearChat">
             <v-list-item-title>{{ t('sess.clear') }}</v-list-item-title>
             <template #append><v-icon icon="mdi-broom" /></template>
+          </v-list-item>
+
+          <v-list-item v-if="menuSession.kind === 'system'" @click="hideSystem">
+            <v-list-item-title>{{ t('sys.notice.removeFromList') }}</v-list-item-title>
+            <template #append><v-icon icon="mdi-delete-outline" /></template>
           </v-list-item>
 
           <template v-if="menuSession.kind === 'group'">
@@ -101,6 +114,8 @@
         </v-list>
       </v-card>
     </ContextMenu>
+
+    <v-snackbar v-model="snack" :color="snackColor" :timeout="1800">{{ snackMsg }}</v-snackbar>
   </div>
 </template>
 
@@ -130,6 +145,15 @@
   const menuOpen = ref(false)
   const menuFor = ref<string | null>(null)
   const menuPoint = ref({ x: 0, y: 0 })
+  const snack = ref(false)
+  const snackMsg = ref('')
+  const snackColor = ref<'success' | 'error'>('success')
+
+  function notify (msg: string, color: 'success' | 'error') {
+    snackMsg.value = msg
+    snackColor.value = color
+    snack.value = true
+  }
 
   function onContextMenu (s: Conversation, e: MouseEvent) {
     menuFor.value = s.id
@@ -143,6 +167,10 @@
 
   function open (id: string) {
     emit('open', id)
+  }
+
+  function titleOf (s: Conversation) {
+    return s.kind === 'system' ? t('sys.notice.title') : s.title
   }
 
   function summaryOf (s: Conversation) {
@@ -163,25 +191,41 @@
     menuOpen.value = false
   }
 
-  /** 清空该会话的聊天记录（服务端删除）。危险操作先弹确认。失败给菜单保持可重试，不阻塞。 */
   async function clearChat () {
-    if (!menuSession.value) return
+    const s = menuSession.value
+    if (!s) return
+    menuOpen.value = false
     const ok = await confirm({
       title: t('sess.clear.title'),
-      text: t('sess.clear.text', { name: menuSession.value.title }),
+      text: t('sess.clear.text', { name: titleOf(s) }),
       confirmText: t('sess.clear.btn'),
     })
-    if (!ok) { menuOpen.value = false; return }
+    if (!ok) return
     try {
-      await api.delete(`/conversations/${menuSession.value.id}/messages`)
-      // 统一走 store.clearConversationLocal：清内存 + 会话预览 + IDB 缓存
-      // （此前只清内存和会话预览，IDB 缓存还留着旧消息 → 重开会话被 idbGetMessages 回填「刷回来」）
-      store.clearConversationLocal(menuSession.value.id)
-    } catch { /* 失败保持菜单可重试 */ }
-    menuOpen.value = false
+      await api.delete(`/conversations/${s.id}/messages`)
+
+      store.clearConversationLocal(s.id)
+    } catch {  }
   }
 
-  /** 折叠 / 恢复群聊会话（隐藏到"折叠群聊"）。 */
+  async function hideSystem () {
+    const s = menuSession.value
+    if (!s) return
+    menuOpen.value = false
+    const ok = await confirm({
+      title: t('sys.notice.removeTitle'),
+      text: t('sys.notice.removeText'),
+      confirmText: t('sys.notice.removeBtn'),
+    })
+    if (!ok) return
+    try {
+      await store.hideFromList(s.id)
+      notify(t('sys.notice.removed'), 'success')
+    } catch (error: any) {
+      notify(error?.response?.data?.error ?? t('sys.notice.removeFailed'), 'error')
+    }
+  }
+
   async function fold (folded: boolean) {
     if (!menuSession.value) return
     await store.toggleFold(menuSession.value.id, folded)
@@ -205,5 +249,15 @@
 
 .wx-session-item {
   cursor: pointer;
+}
+
+.wx-sys-avatar {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ff9d3c, #f25c05);
+  box-shadow: 0 1px 4px rgba(242, 92, 5, 0.28);
 }
 </style>

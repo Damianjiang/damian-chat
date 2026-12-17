@@ -10,10 +10,6 @@ import {
   THEME_PRESETS,
 } from '@/lib/theme'
 
-/**
- * 主题 store：主色 + 亮暗模式。
- * 切换即时生效（重建 Vuetify theme 并写 CSS 变量），并持久化到 localStorage。
- */
 export const useThemeStore = defineStore('theme', {
   state: () => ({
     themeId: getThemeId(),
@@ -25,7 +21,7 @@ export const useThemeStore = defineStore('theme', {
     isDark: state => resolveDark(state.mode),
   },
   actions: {
-    /** 把主题色写进 CSS 变量，供非 Vuetify 组件（自定义样式）使用 */
+
     applyCssVars () {
       const p = this.preset
       const root = document.documentElement
@@ -54,11 +50,6 @@ export const useThemeStore = defineStore('theme', {
       void this.rebuild()
     },
 
-    /**
-     * 系统明暗变化（matchMedia change）时调用：
-     * 仅「跟随系统」模式生效。isDark 每次访问都会 live 读 prefersDark()，
-     * 这里重新写 CSS 变量 + 重建 Vuetify 主题即可切到新的明暗。手动亮/暗不受系统影响。
-     */
     applySystemDark () {
       if (this.mode !== 'system') {
         return
@@ -67,7 +58,6 @@ export const useThemeStore = defineStore('theme', {
       void this.rebuild()
     },
 
-    /** 通知 App 重建 Vuetify 主题实例（主色/明暗切换即时生效） */
     async rebuild () {
       try {
         const vuetifyMod = await import('@/plugins/vuetify')

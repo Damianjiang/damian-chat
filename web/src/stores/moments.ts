@@ -1,7 +1,5 @@
 import type { Moment } from '@/types'
-/**
- * stores/moments.ts
- */
+
 import { defineStore } from 'pinia'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
@@ -36,7 +34,7 @@ export const useMomentsStore = defineStore('moments', {
         this.loading = false
       }
     },
-    /** 深链兜底：按 id 拉取单条动态（GET /moments/{id}），有则替换/插入列表 */
+
     async fetchOne (id: string) {
       const res = await api.get(`/moments/${id}`)
       const m = res.data as Moment
@@ -53,7 +51,7 @@ export const useMomentsStore = defineStore('moments', {
       this.items.unshift(res.data)
       return res.data
     },
-    /** 点赞/取消：API 成功后局部更新，避免全量刷新丢失滚动位置 */
+
     async like (id: string, liked: boolean) {
       await (liked ? api.post(`/moments/${id}/like`) : api.delete(`/moments/${id}/like`))
       const m = this.items.find(x => x.id === id)
@@ -74,7 +72,7 @@ export const useMomentsStore = defineStore('moments', {
         m.likes.splice(i, 1)
       }
     },
-    /** 评论：后端返回带 nickname 的 DTO，直接局部追加（此前 load(false) 全量重置丢滚动位置） */
+
     async comment (id: string, text: string) {
       const res = await api.post(`/moments/${id}/comments`, { text })
       const m = this.items.find(x => x.id === id)
@@ -83,7 +81,7 @@ export const useMomentsStore = defineStore('moments', {
       }
       return res.data
     },
-    /** 删除动态：API 成功后从列表移除 */
+
     async remove (id: string) {
       await api.delete(`/moments/${id}`)
       this.items = this.items.filter(x => x.id !== id)

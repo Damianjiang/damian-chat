@@ -69,7 +69,7 @@
   })
 
   const note = ref('')
-  // 接龙数据到达 / 自己条目变化时，把已有备注回填到输入框（方便直接改）
+
   watch(solitaire, s => {
     const mine = s?.entries.find(e => e.userId === auth.user?.id)
     if (mine) note.value = mine.note

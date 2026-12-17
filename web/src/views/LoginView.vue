@@ -1,14 +1,12 @@
 <template>
   <v-container class="wx-login-page" :class="{ 'wx-perf': !fx.ripple }" fluid>
-    <!-- 背景层：微软 Fluent 风格全幅柔和渐变（默认）；后台配置为波纹时叠加 canvas 动波纹（个性化开启才渲染）。 -->
+
     <div class="wx-login-bg">
-      <!-- 微软 Fluent 风格：全幅柔和蓝色渐变底（纯 CSS，绑定 bgStyle）；
-           后台配置为波纹且个性化开启时，canvas 动波纹叠加在渐变之上。 -->
+
       <div class="wx-ms-bg" :style="bgStyle" aria-hidden="true"></div>
       <login-ripple-bg v-if="bgMode === 'ripple' && fx.ripple" :color="bgRipple" />
     </div>
 
-    <!-- 右上角：语言 + 版本号 + 性能模式 + 个性化（主题配色/明暗/字号，本地持久化） -->
     <div class="wx-login-head">
       <v-menu :close-on-content-click="false" location="bottom end">
         <template #activator="{ props }">
@@ -17,7 +15,7 @@
             <span class="text-body-2">{{ langLabel }}</span>
           </v-btn>
         </template>
-        <v-card width="160">
+        <v-card width="176">
           <v-list density="compact" lines="one" nav>
             <v-list-item
               v-for="opt in langOptions"
@@ -38,7 +36,7 @@
         size="small"
         variant="tonal"
         :title="t('settings.about')"
-        @click="aboutDialog = true"
+        @click="router.push({ name: 'about' })"
       >v{{ appVersion }}</v-chip>
       <v-menu :close-on-content-click="false" location="bottom end">
         <template #activator="{ props }">
@@ -53,7 +51,7 @@
                 v-for="p in theme.presets"
                 :key="p.id"
                 :style="{ background: p.primary }"
-                :title="p.name"
+                :title="t('theme.' + p.id)"
                 class="wx-swatch"
                 :class="{ 'wx-swatch-active': p.id === theme.themeId }"
                 type="button"
@@ -102,20 +100,11 @@
       </v-menu>
     </div>
 
-    <!--
-      3D 卡片容器：卡片本体做 3D 倾斜（卡片"浮起来"）。
-      ★ 关键修复：3D 不能放在父容器上（父容器挂 perspective + preserve-3d 会把卡片内
-        所有子元素一起拖进 3D 场景，Chrome/Chromium 下子元素命中测试失效 → 输入框/按钮点不动）。
-        正确做法：perspective() 写在卡片自身的 transform 里（见 cardStyle），卡片是 3D 物体、
-        子元素保持平面（flat），命中测试正常。容器只做居中定位。
-      个性化「3D 倾斜」开关 + reduced-motion 关闭时，卡片退化为纯平面（transform: none），
-      玻璃质感与阴影保留。
-    -->
     <div class="wx-3d">
       <v-sheet class="wx-login-card mx-auto">
-      <!-- 微软 Fluent 风格：白卡片 8px 圆角 + 分层柔和阴影，内部品牌区 + 表单区 -->
+
       <div class="wx-ms-card">
-        <!-- 品牌行：logo + 产品名（左上，Segoe 风格） -->
+
         <div class="wx-ms-brand">
           <img class="wx-ms-brand-logo" src="/icon-192.png" alt="Damian Chat" />
           <div class="wx-ms-brand-text">
@@ -127,7 +116,7 @@
         <div class="wx-ms-panel">
           <div class="wx-login-form">
           <v-window v-model="tab" class="wx-ms-window">
-          <!-- 登录：账号 + 密码 + 图形验证码 -->
+
           <v-window-item value="login">
             <v-text-field
               v-model="account"
@@ -147,7 +136,6 @@
               @keyup.enter="submit"
             />
 
-            <!-- 双重人机验证 ①：图形验证码 -->
             <div v-if="captchaRequired" class="d-flex align-center gap-2 mb-2">
               <v-text-field
                 v-model="captchaInput"
@@ -167,12 +155,11 @@
 
           </v-window-item>
 
-          <!-- 注册：账号 + 密码 + 管理员注册密钥 -->
           <v-window-item value="register">
             <v-alert
               v-if="policyLoaded && !registerOpen"
               class="mb-3"
-              :text="t('login.reg.closed')"
+              :text="emailRegister ? t('login.reg.closed.email') : t('login.reg.closed')"
               type="info"
               variant="tonal"
             />
@@ -186,7 +173,6 @@
               prepend-inner-icon="mdi-account-plus-outline"
             />
 
-            <!-- 邮箱注册模式：不显示账号输入框，改为 邮箱 + 验证码（大面号由服务端自动生成） -->
             <template v-else>
               <v-text-field
                 v-model="regEmail"
@@ -210,7 +196,7 @@
 
                 <v-btn
                   class="wx-code-btn"
-                  :disabled="!emailValid || codeLeft > 0"
+                  :disabled="!registerOpen || !emailValid || codeLeft > 0"
                   :loading="codeSending"
                   variant="tonal"
                   @click="sendEmailCode"
@@ -261,6 +247,7 @@
             />
 
             <v-text-field
+              v-if="!emailRegister"
               v-model="regKey"
               :label="t('login.reg.key')"
               :placeholder="t('login.reg.key.ph')"
@@ -268,7 +255,6 @@
               @keyup.enter="submit"
             />
 
-            <!-- 双重人机验证 ①：图形验证码（注册同样需要） -->
             <div v-if="captchaRequired" class="d-flex align-center gap-2 mt-2">
               <v-text-field
                 v-model="captchaInput"
@@ -300,12 +286,6 @@
             </v-btn>
           </div>
 
-          <!--
-            人机验证/登录常驻状态卡：滑块通过后的「安全检测中 → 已超过 NN% 的用户 → 正在登录」
-            与最终成败都留在这张卡里，直到出结果或重新提交 —— 不再用几秒就消失的 snackbar
-            （瞬时提示在登录场景观感很破坏：用户刚看清文字就没了）。
-            展示延时同时覆盖服务端「pass token 签发 1.2s 后才可消费」的延时门。
-          -->
           <div v-if="verifyState" class="wx-verify-card" :class="'is-' + verifyState" role="status">
             <div class="wx-verify-main">
               <v-icon
@@ -322,7 +302,6 @@
             <div v-if="verifyState !== 'failed'" class="wx-verify-bar"><span class="wx-verify-fill" /></div>
           </div>
 
-          <!-- 底部：登录 / 注册 切换链接（微软式） + 帮助文案 -->
           <div class="wx-ms-switch">
             <button
               v-if="tab === 'login'"
@@ -340,11 +319,7 @@
       </v-sheet>
     </div>
 
-    <!-- 双重人机验证 ②：点击「登录 / 注册」时弹出的滑块拼图，服务端签发一次性 passToken -->
     <slider-captcha ref="sliderRef" @success="onSliderPass" />
-
-    <!-- 版本号点开的「关于」：与设置页同一份组件（登录前也能看版本/构建/证书入口） -->
-    <about-dialog v-model="aboutDialog" />
 
     <v-snackbar v-model="snack" color="error" :timeout="2500">{{ snackMsg }}</v-snackbar>
     <v-snackbar v-model="snackOk" color="success" :timeout="1800">{{ snackOkMsg }}</v-snackbar>
@@ -356,7 +331,6 @@
   import { useRoute, useRouter } from 'vue-router'
   import SliderCaptcha from '@/components/SliderCaptcha.vue'
   import LoginRippleBg from '@/components/LoginRippleBg.vue'
-  import AboutDialog from '@/components/AboutDialog.vue'
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
   import { resolveDark } from '@/lib/theme'
@@ -377,54 +351,43 @@
   const contacts = useContactsStore()
   const langStore = useLanguageStore()
 
-  /* ---------- 语言切换器（右上角：自动 / 中文 / English） ---------- */
   const langOptions = computed(() => [
     { value: 'auto', label: t('login.lang.auto') },
     { value: 'zh', label: t('login.lang.zh') },
+    { value: 'zhHant', label: t('login.lang.zhHant') },
     { value: 'en', label: t('login.lang.en') },
   ])
   const langValue = computed(() => langStore.mode)
-  const langLabel = computed(() =>
-    langValue.value === 'auto' ? t('login.lang.auto')
-      : langValue.value === 'zh' ? t('login.lang.zh')
-
-          : t('login.lang.en'))
+  const langLabel = computed(() => {
+    switch (langValue.value) {
+      case 'auto': return t('login.lang.auto')
+      case 'zh': return t('login.lang.zh')
+      case 'zhHant': return t('login.lang.zhHant')
+      default: return t('login.lang.en')
+    }
+  })
   function setLang (val: string) {
-    langStore.setLang(val as 'auto' | 'zh' | 'en')
+    langStore.setLang(val as 'auto' | 'zh' | 'zhHant' | 'en')
   }
 
-  /* ---------- 个性化特效：波纹 / 动效（lib/personalize，与「设置→个性化」页共用同一持久化 key） ---------- */
   const fx = reactive({ ...getFx() })
 
-  // 低端设备（手机/平板/旧电脑，见 lib/perf.ts）进入登录页时本地临时关波纹保流畅：
-  // 只改本页 reactive，不写 localStorage（不污染个性化设置）；用户可在个性化菜单手动开回。
   if (isLowPerf()) fx.ripple = false
 
-  /**
-   * 波纹特效开关（与个性化页共用 wx_fx_flags，登录页右上角菜单 + 设置→个性化同一份）。
-   *  - 关波纹 = 同时关磨砂（模板 .wx-perf 绑到 !fx.ripple）+ 停 canvas 动波纹 → 静态纯色底。
-   *  - saveFx 落 localStorage，三处（登录页 / 个性化页 / 启动 initPersonalize）一致，跨刷新保留。
-   */
   function toggleRipple (on: boolean | null) {
     fx.ripple = !!on
     saveFx({ ...fx })
   }
 
-  /* ---------- 右上角：版本号 + 个性化（主题/明暗/字号，本地持久化） ---------- */
-  /** 产品版本号（顶栏展示，与「关于」一致，统一来自 lib/version.ts）；构建指纹由 __BUILD_VERSION__ 单独注入，用于「检查更新」比对。 */
   const appVersion = APP_VERSION
 
-  /** 「关于」弹窗开关（点右上角版本号打开） */
-  const aboutDialog = ref(false)
-
-  /** #RRGGBB → [r,g,b]。 */
   function hexToRgb3 (h: string): [number, number, number] {
     const m = /^#?([0-9a-f]{6})$/i.exec((h ?? '').trim())
     if (!m || !m[1]) return [47, 111, 237]
     const v = parseInt(m[1], 16)
     return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
   }
-  /** 颜色加深(负)/提亮(正)：k∈[-1,1]，向黑/白混合。 */
+
   function shade (hex: string, k: number): string {
     const [r, g, b] = hexToRgb3(hex)
     const t = k < 0 ? 0 : 255
@@ -432,7 +395,7 @@
     const f = (c: number) => Math.round(c + (t - c) * p)
     return `rgb(${f(r)}, ${f(g)}, ${f(b)})`
   }
-  /** 页面底色：波纹模式的浅色垫底（亮色偏白微蓝，暗色偏深灰蓝）。 */
+
   function bgToPage (hex: string): string {
     const [r, g, b] = hexToRgb3(hex)
     return bgDark.value
@@ -447,8 +410,7 @@
   const bgDark = computed(() => resolveDark(theme.mode))
   const bgStyle = computed(() => {
     if (bgMode.value === 'image' && bgImage.value) {
-      // 服务端下发的背景地址插进 CSS url('')：先消毒（只允许站内绝对路径 / http(s)，
-      // 剥掉引号/括号），否则含 ' 或 ) 的值可注入任意 CSS
+      // 服务端下发的背景地址插进 CSS url('')：先消毒（只允许站内绝对路径 / http(s)，剥掉引号/括号），否则含 ' 或 ) 的值可注入任意 CSS
       const u = bgImage.value.replace(/['"()\\]/g, '')
       if (/^(https?:\/\/|\/)[^\s]*$/.test(u)) {
         return {
@@ -459,8 +421,7 @@
     if (bgMode.value === 'color') {
       return { background: bgDark.value ? shade(bgColor.value, -0.55) : bgToPage(bgColor.value) }
     }
-    // 波纹模式（默认）：背景交给 .wx-ms-bg 的微软式柔和蓝色渐变（纯 CSS，零 canvas 也好看）；
-    // 个性化「登录页波纹」开启时 canvas 动波纹叠加其上。这里返回空，让 CSS 渐变透出。
+
     return {}
   })
 
@@ -471,10 +432,9 @@
       bgRipple.value = res.data.rippleColor || bgRipple.value
       bgColor.value = res.data.color || bgColor.value
       bgImage.value = res.data.image || ''
-    } catch { /* 旧后端/未部署 → 保持默认蓝色波纹 */ }
+    } catch {  }
   }
 
-  /* ---------- 字号（个性化，存 localStorage 与设置页/个性化子页共用 wx_font_level） ---------- */
   const fontOpts = computed(() => [
     { label: t('font.s'), level: 0 },
     { label: t('font.m'), level: 1 },
@@ -489,7 +449,6 @@
     localStorage.setItem('wx_font_level', String(level))
   }
 
-  /* ---------- 登录 ---------- */
   const tab = ref<'login' | 'register'>('login')
   const loading = ref(false)
   const snack = ref(false)
@@ -500,7 +459,6 @@
   const password = ref('')
   const sliderRef = ref<{ open: () => void } | null>(null)
 
-  /* ---------- 双重人机验证 ①：图形验证码 ---------- */
   const captchaId = ref('')
   const captchaImage = ref('')
   const captchaInput = ref('')
@@ -516,38 +474,36 @@
       snack.value = true
     }
   }
-  /** 滑块通过后拿到的一次性 passToken，等下随登录/注册请求提交 */
+
   const passToken = ref('')
-  /** 记住用户点的哪个 tab，滑块通过后继续原操作 */
+
   const pendingTab = ref<'login' | 'register'>('login')
 
-  /* ---------- 人机验证/登录常驻状态卡 ---------- */
-  /** ''=隐藏；checking=安全检测中；beat=已超过 NN% 的用户；logging=提交中；failed=失败（常驻不消失） */
   const verifyState = ref<'' | 'checking' | 'beat' | 'logging' | 'failed'>('')
   const verifyBeat = ref(80)
   const verifyError = ref('')
-  /** 序号护栏：重新提交/切换 tab 时作废进行中的延时展示，防旧定时器把新流程串台 */
+
   let verifySeq = 0
 
   function sleep (ms: number) { return new Promise<void>(r => setTimeout(r, ms)) }
 
-  /* 登录策略（服务端：验证码开关 / 注册开关） */
   const policyLoaded = ref(false)
   const captchaRequired = ref(true)
-  /** 滑块开关此前从未从 policy 读取：管理端关了滑块，登录页仍会强制弹滑块 */
+
   const sliderRequired = ref(true)
   const registerOpen = ref(true)
 
   async function loadPolicy () {
     try {
       const res = await api.get('/auth/policy')
-      captchaRequired.value = res.data.captcha !== false
-      sliderRequired.value = res.data.slider !== false
+      // 人机验证是服务端强制安全项：前端固定要求，不因策略字段为 false 而降级（防删改前端绕过）
+      captchaRequired.value = true
+      sliderRequired.value = true
       registerOpen.value = !!res.data.registerOpen
       registerMode.value = res.data.registerMode || 'direct'
       policyLoaded.value = true
       if (captchaRequired.value) await refreshCaptcha()
-    } catch { /* 拿不到就按默认（需要验证码） */ }
+    } catch {  }
   }
 
   const validLogin = computed(() =>
@@ -556,12 +512,11 @@
     && (!captchaRequired.value || captchaInput.value.trim().length > 0),
   )
 
-  /** 按钮点击 → 弹出滑块；通过后才提交 */
   async function switchTab (next: 'login' | 'register') {
     tab.value = next
     captchaInput.value = ''
     passToken.value = ''
-    verifySeq++                 // 换 tab 作废进行中的验证状态展示
+    verifySeq++
     verifyState.value = ''
     if (captchaRequired.value) await refreshCaptcha()
   }
@@ -574,29 +529,19 @@
       return
     }
     verifySeq++
-    verifyState.value = ''      // 清掉上一轮的失败/状态卡，重开滑块
+    verifyState.value = ''
     pendingTab.value = tab.value
     passToken.value = ''
-    // 管理端关了滑块 → 直接提交（服务端 EnableSlider 同步关闭时不再要求 passToken）
-    if (!sliderRequired.value) {
-      if (pendingTab.value === 'login') void doLogin()
-      else void doRegister()
-      return
-    }
+    // 滑块验证由服务端强制要求，前端始终必须完成滑块才能提交
     sliderRef.value?.open()
   }
 
-  /**
-   * 滑块通过：拿到一次性 passToken。服务端要求「签发 ≥1.2s 后才可消费」，
-   * 正好在此展示常驻状态卡：安全检测中 → 已超过 NN% 的用户 → 提交（总延时 1.5–2.2s）。
-   * 状态一直留在卡片里直到出结果，不再用几秒就消失的提示。
-   */
   async function onSliderPass (token: string) {
     if (loading.value) return   // 防重入：滑块二次通过时不再双发
     passToken.value = token
     const seq = ++verifySeq
     verifyError.value = ''
-    verifyBeat.value = 76 + Math.floor(Math.random() * 18)   // 76–93，每次随机
+    verifyBeat.value = 76 + Math.floor(Math.random() * 18)
     verifyState.value = 'checking'
     await sleep(700 + Math.floor(Math.random() * 300))
     if (seq !== verifySeq) return
@@ -612,12 +557,12 @@
     loading.value = true
     try {
       await auth.login(account.value.trim(), password.value, captchaId.value, captchaInput.value.trim(), passToken.value)
-      // 换号护栏：同浏览器上一账号没走登出时，先进来把残留缓存清干净再加载
-      if (auth.user?.id) { try { await auth.accountSwitchGuard(auth.user.id) } catch { /* 忽略 */ } }
+
+      if (auth.user?.id) { try { await auth.accountSwitchGuard(auth.user.id) } catch {  } }
       await enterApp()
-      verifyState.value = ''    // 导航/整页跳转接管，状态卡退场
+      verifyState.value = ''
     } catch (error: any) {
-      // 走了滑块流程 → 失败信息进常驻状态卡（不再几秒就消失）；无滑块模式保持 snackbar
+
       const msg = error?.response?.data?.error ?? t('login.fail')
       if (verifyState.value) {
         verifyError.value = msg
@@ -633,21 +578,18 @@
     }
   }
 
-  /* ---------- 注册 ---------- */
   const regAccount = ref('')
   const regPassword = ref('')
   const regPassword2 = ref('')
   const regKey = ref('')
 
-  /* ---------- 邮箱注册模式（policy.registerMode === 'email'） ---------- */
-  /** 注册模式：direct=账号注册（原有），email=邮箱注册（登录账号=邮箱，大面号自动生成） */
   const registerMode = ref<'direct' | 'email' | ''>('direct')
   const emailRegister = computed(() => policyLoaded.value && registerMode.value === 'email')
   const regEmail = ref('')
   const regCode = ref('')
-  /** 邮箱格式校验 */
+
   const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.value.trim()))
-  /** 「获取验证码」60 秒倒计时防抖 */
+
   const codeLeft = ref(0)
   const codeSending = ref(false)
   let codeTimer: ReturnType<typeof setInterval> | null = null
@@ -664,9 +606,8 @@
     }, 1000)
   }
 
-  /** 发送邮箱验证码：开启图形验证码时需先填好验证码（随请求一起提交给 /auth/email-code） */
   async function sendEmailCode () {
-    if (!emailValid.value || codeLeft.value > 0 || codeSending.value) return
+    if (!registerOpen.value || !emailValid.value || codeLeft.value > 0 || codeSending.value) return
     if (captchaRequired.value && !captchaInput.value.trim()) {
       snackMsg.value = t('login.captcha.ph')
       snack.value = true
@@ -682,7 +623,7 @@
       snackOkMsg.value = t('login.reg.code.sent')
       snackOk.value = true
       startCodeCountdown()
-      // 验证码已被服务端消费，刷新图形验证码供注册提交用
+
       if (captchaRequired.value) await refreshCaptcha()
     } catch (error: any) {
       snackMsg.value = error?.response?.data?.error ?? t('login.reg.code.fail')
@@ -693,10 +634,8 @@
     }
   }
 
-  /** 两次密码是否不一致（用于注册页实时红字提示，不再只在提交时才弹） */
   const pwMismatch = computed(() => regPassword2.value.length > 0 && regPassword.value !== regPassword2.value)
 
-  /** 密码强度：4 段条（长度≥8 / 大小写混合 / 数字 / 符号），供注册页实时展示 */
   const passwordStrength = computed(() => {
     const p = regPassword.value
     if (!p) return { score: 0, level: 0, hint: t('login.pw.empty') }
@@ -718,7 +657,6 @@
         && regCode.value.trim().length === 6
         && regPassword.value.length >= 8
         && regPassword.value === regPassword2.value
-        && regKey.value.trim().length > 0
         && (!captchaRequired.value || captchaInput.value.trim().length > 0)
     }
     return regAccount.value.trim().length >= 3
@@ -737,13 +675,13 @@
     loading.value = true
     try {
       if (emailRegister.value) {
-        // 邮箱注册：登录账号=邮箱，大面号由服务端随机生成
-        await auth.registerEmail(regEmail.value.trim(), regCode.value.trim(), regPassword.value, regKey.value.trim(), captchaId.value, captchaInput.value.trim(), passToken.value)
+
+        await auth.registerEmail(regEmail.value.trim(), regCode.value.trim(), regPassword.value, captchaId.value, captchaInput.value.trim(), passToken.value)
       } else {
         await auth.register(regAccount.value.trim(), regPassword.value, regKey.value.trim(), captchaId.value, captchaInput.value.trim(), passToken.value)
       }
       await enterApp()
-      verifyState.value = ''    // 导航/整页跳转接管，状态卡退场
+      verifyState.value = ''
     } catch (error: any) {
       const msg = error?.response?.data?.error ?? t('login.reg.fail')
       if (verifyState.value) {
@@ -760,20 +698,9 @@
     }
   }
 
-  /* ---------- 进入应用 ---------- */
-  /**
-   * 登录/注册成功后进入主界面。
-   *
-   * ★ 关键：某些浏览器（尤其旧版 / 个别 WebView）里，SPA 软导航 router.push
-   * 不一定会把视图从登录页切走——用户看到"登录成功"提示却仍停在登录页，
-   * 必须手动 F5（走整页 App.vue bootstrap）才进得去。
-   * 这里在软导航后检测：若下一帧仍停在登录页，就自动整页跳转到目标路由，
-   * 把"手动刷新"这一步自动化掉。整页跳转后 App.vue bootstrap 会恢复会话，
-   * 安全底线不变（refresh / 直达仍走 verifySession 网络校验）。
-   */
   async function enterApp () {
     await Promise.allSettled([conversations.loadSessions(), contacts.load(), contacts.loadRequests()])
-    // 动态取实时通道模块：SignalR（55KB）解析成本留给真正要连的时候，登录页不背
+
     try {
       const { initRealtime } = await import('@/lib/realtime')
       initRealtime()
@@ -782,11 +709,11 @@
     const target = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
       ? redirect
       : '/chat'
-    try { await router.push(target) } catch { /* 导航被拒则走下方整页兜底 */ }
-    // 下一帧后检查：若 URL 已离开 /login（SPA 软导航成功）就不必再整页跳
+    try { await router.push(target) } catch {  }
+
     await nextTick()
     if (window.location.pathname === '/login') {
-      // 仍停在登录页 → 某些浏览器软导航没切走视图，自动整页跳转进入应用
+
       window.location.replace(target)
     }
   }
@@ -797,18 +724,13 @@
   })
 
   onBeforeUnmount(() => {
-    // 清掉「获取验证码」60s 倒计时
+
     if (codeTimer) { clearInterval(codeTimer); codeTimer = null }
   })
 </script>
 
 <style scoped>
-/* ============================================================
-   微软 Fluent 风格登录页（高仿 login.live.com 新版）
-   白卡片 8px 圆角 + 分层柔和阴影；全幅柔和蓝色渐变背景；
-   Segoe UI 字体；主按钮=主题主色；字段 1px 灰边框聚焦变主色；
-   卡片淡入上移动画；深色模式 #242424 卡片。
-   ============================================================ */
+
 .wx-login-page {
   min-height: 100vh;
   min-height: 100dvh;
@@ -819,12 +741,11 @@
   box-sizing: border-box;
   position: relative;
   overflow-y: auto;
-  /* 微软风格字体栈：Segoe UI 优先（Windows 原生），回退系统无衬线 */
+
   font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system,
     'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
-/* 背景层容器（canvas 波纹 / 渐变 铺满垫底） */
 .wx-login-bg {
   position: fixed;
   inset: 0;
@@ -832,7 +753,6 @@
   overflow: hidden;
 }
 
-/* 微信式平铺背景：亮=浅灰、暗=近黑（无花哨渐变，极简） */
 .wx-ms-bg {
   position: absolute;
   inset: 0;
@@ -843,7 +763,6 @@ html[data-dm-mode='dark'] .wx-ms-bg,
   background: linear-gradient(180deg, #141414 0%, #0d0d0d 100%);
 }
 
-/* 卡片外层（v-sheet）：透明定位壳，3D 倾斜 transform 挂在这 */
 .wx-3d {
   position: relative;
   z-index: 1;
@@ -852,7 +771,6 @@ html[data-dm-mode='dark'] .wx-ms-bg,
   justify-content: center;
 }
 
-/* 右上角：版本号 + 性能 + 个性化（窄窗口自动换行，不向左溢出裁切） */
 .wx-login-head {
   position: fixed;
   top: 14px;
@@ -866,7 +784,6 @@ html[data-dm-mode='dark'] .wx-ms-bg,
   justify-content: flex-end;
 }
 
-/* ---- 卡片壳（v-sheet）：透明，仅承担 3D transform ---- */
 .wx-login-card {
   width: 100%;
   max-width: 440px;
@@ -874,8 +791,6 @@ html[data-dm-mode='dark'] .wx-ms-bg,
   border-radius: 8px;
 }
 
-/* ---- 微软 Fluent 白卡片 ---- */
-/* 微信式：无卡片——全屏平铺，内容直接落在背景上（亮/暗一致透明） */
 .wx-ms-card {
   background: transparent;
   border: none;
@@ -888,7 +803,6 @@ html[data-dm-mode='dark'] .wx-ms-bg,
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* 品牌区：微信登录同款——居中大 logo + 名称 + 标语 */
 .wx-ms-brand {
   display: flex;
   flex-direction: column;
@@ -909,16 +823,13 @@ html[data-dm-mode='dark'] .wx-ms-bg,
 html[data-dm-mode='dark'] .wx-ms-brand-sub,
 .v-theme--dark .wx-ms-brand-sub { color: rgba(255, 255, 255, 0.55); }
 
-/* 表单面板（微信式：无标题，字段直接铺） */
 .wx-ms-panel { display: flex; flex-direction: column; }
 
 .wx-login-form { width: 100%; }
 
-/* 登录/注册窗口切换：淡入 */
 .wx-ms-window { transition: opacity var(--wx-dur-sm, 160ms) ease; }
 .wx-ms-window .v-window-item { padding: 0; }
 
-/* ---- 微信式字段：平铺行、仅底部分隔线，聚焦底线变主色加粗 ---- */
 .wx-login-card :deep(.v-field) {
   background-color: transparent;
   border: none;
@@ -941,7 +852,6 @@ html[data-dm-mode='dark'] .wx-login-card :deep(.v-field),
 html[data-dm-mode='dark'] .wx-login-card :deep(.v-field .v-label),
 .v-theme--dark .wx-login-card :deep(.v-field .v-label) { color: rgba(255, 255, 255, 0.6); }
 
-/* ---- 微信式主按钮：全宽、主题主色、4px 圆角、hover 提亮 ---- */
 .wx-login-cta { margin-top: 30px; width: 100%; }
 .wx-login-cta :deep(.v-btn) {
   height: 44px;
@@ -953,7 +863,6 @@ html[data-dm-mode='dark'] .wx-login-card :deep(.v-field .v-label),
 }
 .wx-login-cta :deep(.v-btn:not(:disabled):hover) { filter: brightness(1.05); }
 
-/* 底部登录/注册切换链接（微软式文字链接，主色，hover 下划线） */
 .wx-ms-switch { margin-top: 16px; text-align: center; }
 .wx-ms-switch-link {
   background: none;
@@ -977,7 +886,6 @@ html[data-dm-mode='dark'] .wx-login-card :deep(.v-field .v-label),
 html[data-dm-mode='dark'] .wx-ms-help,
 .v-theme--dark .wx-ms-help { color: rgba(255, 255, 255, 0.45); }
 
-/* 右上角版本徽标（可点开「关于」） */
 .wx-login-version {
   cursor: pointer;
   border: 1px solid rgba(0, 0, 0, 0.08);
@@ -988,13 +896,6 @@ html[data-dm-mode='dark'] .wx-login-version {
   background: rgba(24, 28, 38, 0.7);
 }
 
-
-/* ★ 右上角「语言 / 关闭特效 / 个性化」中性按钮：登录页是浅蓝全幅背景，
-   Vuetify 4 的 tonal 底色 = currentColor 的低透明度铺底，接近全透明 → 按钮看不见。
-   注意 .text-surface 等 vuetify 颜色工具类带 !important，会盖掉这里的 color，
-   所以按钮上不能写 color="surface"，统一由这里上色。
-   类名必须是 .v-btn--variant-tonal（v-btn--tonal 是旧类名，v4 里不存在）；
-   激活态的 perf 按钮是 .v-btn--flat（绿色）不受影响。 */
 .wx-login-head :deep(.v-btn--variant-tonal) {
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(0, 0, 0, 0.09);
@@ -1012,10 +913,8 @@ html[data-dm-mode='dark'] .wx-login-head :deep(.v-btn--variant-tonal:hover) {
   background: rgba(24, 28, 38, 0.92);
 }
 
-/* 邮箱注册「获取验证码」按钮：不被输入框挤压 */
 .wx-code-btn { flex: 0 0 auto; height: 40px; }
 
-/* 图形验证码框 */
 .wx-captcha {
   flex: 0 0 auto;
   width: 110px;
@@ -1035,7 +934,6 @@ html[data-dm-mode='dark'] .wx-captcha {
 }
 .wx-captcha img { width: 100%; height: 100%; object-fit: contain; }
 
-/* 个性化下拉里的色板 / 字号 / 明暗 */
 .wx-swatches { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .wx-swatch {
   width: 22px; height: 22px;
@@ -1053,18 +951,15 @@ html[data-dm-mode='dark'] .wx-captcha {
 .wx-font-group :deep(.v-btn) { flex: 1; margin: 0 2px; height: 30px; border-radius: 4px; }
 .wx-font-active { background: rgb(var(--v-theme-primary)) !important; color: rgb(var(--v-theme-on-primary)) !important; }
 
-/* 性能模式：关入场动画 + 降阴影（弱端流畅；卡片控件不受影响） */
 .wx-perf .wx-ms-card {
   animation: none !important;
   transition: none !important;
 }
 
-/* reduced-motion：停入场动画 */
 @media (prefers-reduced-motion: reduce) {
   .wx-ms-card { animation: none; }
 }
 
-/* 注册页密码强度指示器：4 段条 + 文案 */
 .wx-pw-strength {
   display: inline-flex;
   align-items: center;
@@ -1086,7 +981,6 @@ html[data-dm-mode='dark'] .wx-captcha {
 .wx-pw-strength__label { font-size: 12px; color: var(--wx-pw-color); min-width: 2em; white-space: nowrap; }
 .wx-pw-strength--0 .wx-pw-strength__label { color: #9e9e9e; }
 
-/* 人机验证/登录常驻状态卡：替代几秒就消失的 snackbar（状态留到出结果） */
 .wx-verify-card {
   margin-top: 10px;
   padding: 10px 14px;
@@ -1130,7 +1024,6 @@ html[data-dm-mode='dark'] .wx-captcha {
 @keyframes wx-verify-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes wx-verify-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-/* 暗色：状态卡底色跟着卡片走 */
 .v-theme--dark .wx-verify-card {
   background: rgba(38, 52, 70, 0.55);
   border-color: rgba(110, 150, 200, 0.28);
@@ -1147,33 +1040,26 @@ html[data-dm-mode='dark'] .wx-captcha {
   color: #e8a49e;
 }
 
-/* reduced-motion / 性能模式：状态卡动画退化为静态展示 */
 @media (prefers-reduced-motion: reduce) {
   .wx-verify-fill { animation: none; transform: scaleX(0.35); }
   .wx-verify-card.is-checking .wx-verify-ico { animation: none; }
 }
 .wx-perf .wx-verify-fill { animation-duration: 1.6s; }
 
-/* ============================================================
-   手机端（≤767px）微调：微信式平铺布局已在全局生效（全端无卡片），
-   这里只留手机特有的版式差：页面顶起、hero 更高、字段留边。
-   ============================================================ */
 @media (max-width: 767.98px) {
   .wx-login-page {
     padding: 0;
     align-items: flex-start;
   }
-  /* 手机不玩 3D 倾斜 */
+
   .wx-3d { transform: none !important; }
   .wx-login-card { max-width: none; }
 
-  /* 手机品牌区更靠上、logo 更大（微信首屏比例） */
   .wx-ms-brand { margin: 96px 24px 46px; }
   .wx-ms-brand-logo { width: 78px; height: 78px; border-radius: 18px; }
 
   .wx-ms-panel { padding: 0 28px; }
 
-  /* 图形验证码行：输入吃满剩余宽度，图不压瘪 */
   .wx-login-card :deep(.wx-captcha) { flex: none; }
 }
 </style>

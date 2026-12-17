@@ -1,7 +1,5 @@
 import type { Contact, FriendRequest, Group, User } from '@/types'
-/**
- * stores/contacts.ts
- */
+
 import { defineStore } from 'pinia'
 import { api } from '@/lib/api'
 import { useConversationsStore } from './conversations'
@@ -11,9 +9,9 @@ export const useContactsStore = defineStore('contacts', {
     items: [] as Contact[],
     indexData: {} as Record<string, { nickname: string, id: string, firstLetter: string, remark: string | null, avatar: string }[]>,
     requests: [] as FriendRequest[],
-    /** 防双击：正在处理的好友申请 id（accept 双击会 404 且弹误导错误） */
+
     acceptingId: '',
-    /** 实时收到的最新好友申请（FriendRequested 推送）：供界面弹「某某请求加你为朋友」提示。 */
+
     latestRequest: null as { id: string, from: { id: string, nickname: string }, message: string } | null,
     groups: [] as Group[],
     keyword: '',
@@ -35,7 +33,7 @@ export const useContactsStore = defineStore('contacts', {
       const res = await api.get('/contacts/requests')
       this.requests = res.data
     },
-    /** 实时收到好友申请（FriendRequested 推送）：记录最新一条，界面据此弹提示。 */
+
     applyIncomingRequest (payload: { id: string, from: { id: string, nickname: string }, message: string }) {
       this.latestRequest = payload
     },
@@ -51,7 +49,7 @@ export const useContactsStore = defineStore('contacts', {
       this.requests = this.requests.filter(r => r.id !== id)
       await this.load()
       await this.loadIndex()
-      // 通过后后端会创建单聊会话，刷新会话列表
+
       const conv = useConversationsStore()
       await conv.loadSessions()
     },
@@ -59,7 +57,7 @@ export const useContactsStore = defineStore('contacts', {
       await api.post(`/contacts/requests/${id}/reject`)
       this.requests = this.requests.filter(r => r.id !== id)
     },
-    /** 按手机号或大面号（WxId）添加好友：同一输入同时作为 phone 与 wxId 下发，后端命中任一即可。 */
+
     async addFriend (account: string, message: string) {
       await api.post('/contacts', { phone: account, wxId: account, message })
     },
@@ -77,12 +75,12 @@ export const useContactsStore = defineStore('contacts', {
         c.blocked = blocked
       }
     },
-    /** 已拉黑用户列表（设置页「被拉黑的用户」）。 */
+
     async loadBlocked () {
       const res = await api.get('/contacts/blocked')
       return res.data as Array<{ id: string, blocked: boolean, isFriend: boolean, user: User }>
     },
-    /** 解除拉黑（恢复还原）：按对方用户 id。 */
+
     async unblock (userId: string) {
       await api.put('/contacts/block', { userId, blocked: false })
       const c = this.items.find(x => x.user?.id === userId)
@@ -90,7 +88,7 @@ export const useContactsStore = defineStore('contacts', {
       await this.load()
       await this.loadIndex()
     },
-    /** 删除好友关系（双向）。传联系人记录 id 或对方用户 id 均可。 */
+
     async removeFriend (contactId: string) {
       await api.delete(`/contacts/${contactId}`)
       this.items = this.items.filter(x => x.id !== contactId)

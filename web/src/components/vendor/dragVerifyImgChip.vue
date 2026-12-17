@@ -26,9 +26,12 @@
         class="refresh"
       >
         <i
+          class="dv-icon refresh-icon"
           :class="refreshIcon"
           @click="refreshimg"
-        />
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="refreshPath" /></svg>
+        </i>
       </div>
 
       <div
@@ -78,13 +81,19 @@
         @mousedown="dragStart"
         @touchstart="dragStart"
       >
-        <i :class="handlerIcon" />
+        <i
+          class="dv-icon handler-icon"
+          :class="[handlerIcon, { 'is-success': passed }]"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="handlerPath" /></svg>
+        </i>
       </div>
     </div>
   </div>
 </template>
 <script>
   import { t } from '@/lib/i18n'
+  import { getMdiPath } from '@/lib/mdi-svg'
 
   export default {
     name: 'DragVerifyImgChip',
@@ -131,9 +140,11 @@
       },
       handlerIcon: {
         type: String,
+        default: 'mdi-menu-right',
       },
       successIcon: {
         type: String,
+        default: 'mdi-check',
       },
       handlerBg: {
         type: String,
@@ -164,6 +175,7 @@
       },
       refreshIcon: {
         type: String,
+        default: 'mdi-refresh',
       },
       showTips: {
         type: Boolean,
@@ -198,6 +210,7 @@
         x: 0,
         isOk: false,
         isKeep: false,
+        passed: false,
         clipBarx: 0,
         showErrorTip: false,
         // 拖动行为轨迹（供外层上报给服务端做反机器人判定）：真人拖动必产生多次移动+一定时长，
@@ -212,6 +225,12 @@
       }
     },
     computed: {
+      handlerPath: function () {
+        return getMdiPath(this.passed ? this.successIcon : this.handlerIcon)
+      },
+      refreshPath: function () {
+        return getMdiPath(this.refreshIcon)
+      },
       handlerStyle: function () {
         return {
           width: this.height + 'px',
@@ -410,13 +429,10 @@
       passVerify: function () {
         this.$emit('update:isPassing', true)
         this.isMoving = false
-        const handler = this.$refs.handler
         const progressBar = this.$refs.progressBar
         const message = this.$refs.message
         // 防御：ref 未就绪则跳过样式设置（避免 null.style 崩溃），但照常上报通过
-        if (handler && handler.children && handler.children[0]) {
-          handler.children[0].className = this.successIcon
-        }
+        this.passed = true
         if (progressBar) {
           progressBar.style.background = this.completedBg
           progressBar.style.color = '#fff'
@@ -459,9 +475,7 @@
         }
         handler.style.left = '0'
         progressBar.style.width = '0'
-        if (handler.children && handler.children[0]) {
-          handler.children[0].className = this.handlerIcon
-        }
+        this.passed = false
         message.style['-webkit-text-fill-color'] = 'transparent'
         message.style.animation = 'slidetounlock 3s infinite'
         message.style.color = this.background
@@ -486,14 +500,24 @@
   left: 0px;
   cursor: move;
 }
-.drag_verify .dv_handler i {
+.drag_verify .dv_handler .dv-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-style: normal;
   color: #666;
-  padding-left: 0;
-  font-size: 16px;
+  line-height: 1;
 }
-.drag_verify .dv_handler .el-icon-circle-check {
+.drag_verify .dv_handler .dv-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+.drag_verify .dv_handler .dv-icon.is-success {
   color: #6c6;
-  margin-top: 9px;
 }
 .drag_verify .dv_progress_bar {
   position: absolute;
@@ -547,8 +571,25 @@
   right: 5px;
   top: 5px;
   cursor: pointer;
-  font-size: 20px;
   z-index: 200;
+  line-height: 0;
+}
+.refresh .dv-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: #555;
+  font-style: normal;
+  background: rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+}
+.refresh .dv-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 .tips {
   position: absolute;

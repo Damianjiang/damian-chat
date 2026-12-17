@@ -98,7 +98,7 @@
   </head>
   <body>
     <div id="app">
-      <!-- Vue 挂不上时（旧浏览器），这里的纯 HTML 门保留并可操作 -->
+
       <div class="sg">
         <div class="sg-card">
           <div class="sg-demo">
@@ -121,7 +121,6 @@
       </div>
     </div>
 
-    <!-- 资源加载：三个横排呼吸点 + 进度/文件名小字；Vue 成功挂载后由 main.ts 移除本层 -->
     <div class="wx-loader" id="wx-loader">
       <div class="wx-loader-row">
         <i class="wx-loader-dot"></i>
@@ -132,14 +131,12 @@
       <div class="wx-loader-file" id="wx-loader-file">正在下载必要资源…</div>
     </div>
 
-    <!-- 网络错误 / 离线兜底：有本地 UI 缓存、资源全部离线可用但仍无网时，由 main.ts 显示 -->
     <div class="wx-neterr" id="wx-neterr">
       <h1>网络连接不可用</h1>
       <p>已使用本地缓存内容。请检查网络后重试，或服务端接口可能无法访问。</p>
       <button type="button" id="wx-neterr-retry">重新加载</button>
     </div>
 
-    <!-- 引导脚本（外部文件，CSP script-src 'self' 合规）：主题首帧 / 浏览器门 / 资源进度 / 控制函数 / 兜底 -->
     <script src="/boot.js"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>

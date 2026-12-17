@@ -46,7 +46,6 @@
         {{ moments.loading ? t('common.loading') : (moments.hasMore ? '' : t('moments.none')) }}
       </div>
 
-      <!-- 评论输入 bottom-sheet -->
       <v-bottom-sheet v-model="commentSheet" max-width="480" scrollable>
         <v-card v-if="commenting" class="pa-4">
           <div class="text-title-small mb-2">{{ t('moments.comment.title', { who: commenting.author?.nickname ?? '' }) }}</div>
@@ -70,7 +69,6 @@
       </v-bottom-sheet>
     </div>
 
-    <!-- 发动态 bottom-sheet -->
     <v-bottom-sheet v-model="postSheet" max-width="520" scrollable>
       <v-card class="pa-4">
         <v-textarea
@@ -142,10 +140,8 @@
 
     <media-previewer v-model="previewOpen" :url="previewUrl" />
 
-    <!-- 错误/提示 -->
     <v-snackbar v-model="noticeBar" location="top" :timeout="3000">{{ notice }}</v-snackbar>
 
-    <!-- 删除确认 -->
     <v-dialog v-model="deleteConfirm" max-width="320">
       <v-card>
         <v-card-text class="pt-4">{{ t('moments.delete.text') }}</v-card-text>
@@ -167,11 +163,11 @@
   import MediaPreviewer from '@/components/MediaPreviewer.vue'
   import MomentCard from '@/components/MomentCard.vue'
   import UserAvatar from '@/components/UserAvatar.vue'
-  import { api } from '@/lib/api'
   import { isPageMode } from '@/lib/device'
   import { fileUrl } from '@/lib/files'
   import { compressImage } from '@/lib/imgCompress'
   import { t } from '@/lib/i18n'
+  import { uploadSmart } from '@/lib/upload'
   import { useAuthStore } from '@/stores/auth'
   import { useMomentsStore } from '@/stores/moments'
 
@@ -229,7 +225,6 @@
 
   const canPost = computed(() => postText.value.trim().length > 0 || postImages.value.length > 0)
 
-  /** 无限滚动：rAF 合帧 + passive（与聊天区同款），避免每秒上百次强制布局 */
   let feedScrollRaf = 0
   function onFeedScroll (e: Event) {
     if (feedScrollRaf) return
@@ -299,7 +294,6 @@
     }
   }
 
-  /** Enter=换行、Shift+Enter=发送（与聊天输入框一致）；输入法组词中的回车是选词，不拦截 */
   function onCommentKeydown (e: KeyboardEvent) {
     if (e.isComposing || (e as unknown as { keyCode?: number }).keyCode === 229) return
     if (e.key === 'Enter' && e.shiftKey) {
@@ -308,7 +302,6 @@
     }
   }
 
-  /** 发动态：Shift+Enter=发布，Enter 正常换行 */
   function onPostKeydown (e: KeyboardEvent) {
     if (e.isComposing || (e as unknown as { keyCode?: number }).keyCode === 229) return
     if (e.key === 'Enter' && e.shiftKey) {
@@ -332,18 +325,15 @@
     uploading.value = true
     try {
       for (const file of Array.from(input.files ?? [])) {
-        // 朋友圈图先本地压缩（长边 1600）：原图上传/解码对老手机不友好；压完再检 20MB
+
         const img = await compressImage(file)
         if (img.size > 20 * 1024 * 1024) {
           showError(t('moments.img.tooBig', { name: file.name }))
           continue
         }
-        const form = new FormData()
-        form.append('file', img)
-        form.append('kind', 'image')
-        const res = await api.post('/files/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })
-        const signed = await fileUrl(res.data.id)
-        postImages.value.push({ url: signed || `/api/files/${res.data.id}`, id: res.data.id })
+        const meta = await uploadSmart(img, { kind: 'image' })
+        const signed = await fileUrl(meta.id)
+        postImages.value.push({ url: signed || `/api/files/${meta.id}`, id: meta.id })
       }
     } catch {
       showError(t('moments.img.uploadFail'))

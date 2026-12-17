@@ -1,0 +1,689 @@
+package main
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var allowedImageExt = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif"}
+var allowedAudioExt = []string{".mp3", ".m4a", ".ogg", ".wav", ".amr", ".webm"}
+
+func containsExt(list []string, ext string) bool {
+	for _, e := range list {
+		if e == ext {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeUploadKind(kind string) (string, bool) {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	if kind == "" {
+		kind = "image"
+	}
+	switch kind {
+	case "image", "file", "voice", "avatar":
+		return kind, true
+	default:
+		return "", false
+	}
+}
+
+func contentTypeFor(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".bmp":
+		return "image/bmp"
+	case ".ico":
+		return "image/x-icon"
+	case ".heic", ".heif":
+		return "image/heic"
+	case ".svg":
+		return "image/svg+xml"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".ogg":
+		return "audio/ogg"
+	case ".wav":
+		return "audio/wav"
+	case ".amr":
+		return "audio/amr"
+	case ".webm":
+		return "audio/webm"
+	case ".mp4":
+		return "video/mp4"
+	case ".mov":
+		return "video/quicktime"
+	case ".pdf":
+		return "application/pdf"
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	case ".csv":
+		return "text/csv; charset=utf-8"
+	case ".md":
+		return "text/markdown; charset=utf-8"
+	case ".json":
+		return "application/json"
+	case ".xml":
+		return "application/xml"
+	case ".zip":
+		return "application/zip"
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".ppt":
+		return "application/vnd.ms-powerpoint"
+	case ".pptx":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	}
+	return "application/octet-stream"
+}
+
+func fileContentInlinePreviewable(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".heic", ".heif",
+		".mp3", ".m4a", ".ogg", ".wav", ".amr", ".webm", ".pdf", ".txt":
+		return true
+	}
+	return false
+}
+
+var filePngSig = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+var fileJpgSig = []byte{0xFF, 0xD8, 0xFF}
+var fileGifSig = []byte{0x47, 0x49, 0x46, 0x38}
+var fileWebpRiff = []byte{0x52, 0x49, 0x46, 0x46}
+var fileWebpBrand = []byte{0x57, 0x45, 0x42, 0x50}
+var fileBmpSig = []byte{0x42, 0x4D}
+var fileFtypBrand = []byte{0x66, 0x74, 0x79, 0x70}
+var fileHeicBrands = []string{"heic", "heix", "heif", "mif1", "msf1", "hevc"}
+
+func imageMagicMatch(data []byte, ext string) bool {
+	if len(data) < 2 {
+		return false
+	}
+	switch strings.ToLower(ext) {
+	case ".png":
+		return len(data) >= 8 && bytes.Equal(data[:8], filePngSig)
+	case ".jpg", ".jpeg":
+		return len(data) >= 3 && bytes.Equal(data[:3], fileJpgSig)
+	case ".gif":
+		return len(data) >= 4 && bytes.Equal(data[:4], fileGifSig)
+	case ".webp":
+		return len(data) >= 12 && bytes.Equal(data[:4], fileWebpRiff) && bytes.Equal(data[8:12], fileWebpBrand)
+	case ".bmp":
+		return bytes.Equal(data[:2], fileBmpSig)
+	case ".heic", ".heif":
+		if len(data) < 12 || !bytes.Equal(data[4:8], fileFtypBrand) {
+			return false
+		}
+		brand := string(data[8:12])
+		for _, b := range fileHeicBrands {
+			if strings.EqualFold(b, brand) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
+var ticketSecret = func() []byte {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return b
+}()
+
+const ticketTtl = 5 * time.Minute
+
+var uidHashMemo = map[string]string{}
+var uidHashReverse = map[string]string{}
+var memoMu sync.Mutex
+
+func ticketMac(fileId, exp, uidHash, ipDigest string) string {
+	h := hmac.New(sha256.New, ticketSecret)
+	_, _ = h.Write([]byte(fileId + "|" + exp + "|" + uidHash + "|" + ipDigest))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func ticketIPDigest(ip string) string {
+	h := hmac.New(sha256.New, ticketSecret)
+	_, _ = h.Write([]byte("ip|" + ip))
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+func ipHash(userId string) string {
+	memoMu.Lock()
+	defer memoMu.Unlock()
+	if v, ok := uidHashMemo[userId]; ok {
+		return v
+	}
+	h := hmac.New(sha256.New, ticketSecret)
+	_, _ = h.Write([]byte(userId))
+	v := hex.EncodeToString(h.Sum(nil))[:16]
+	uidHashMemo[userId] = v
+	if uidHashReverse == nil {
+		uidHashReverse = map[string]string{}
+	}
+	uidHashReverse[v] = userId
+	return v
+}
+
+func (a *App) signTicket(fileId, me, ip string) string {
+	exp := Now().Add(ticketTtl).Unix()
+	uh := ipHash(me)
+	expStr := strconv.FormatInt(exp, 10)
+	return expStr + "." + uh + "." + ticketMac(fileId, expStr, uh, ticketIPDigest(ip))
+}
+
+func (a *App) verifyTicket(fileId, ticket, ip string) string {
+	parts := strings.SplitN(ticket, ".", 3)
+	if len(parts) != 3 {
+		return ""
+	}
+	exp, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return ""
+	}
+	if exp < time.Now().UTC().Unix() {
+		return ""
+	}
+	if parts[1] == "" {
+		return ""
+	}
+	expected := ticketMac(fileId, parts[0], parts[1], ticketIPDigest(ip))
+	if !fixedEquals(parts[2], expected) {
+		return ""
+	}
+	a.Store.Lock()
+	defer a.Store.Unlock()
+	uid := a.recoverUserId(parts[1])
+	if uid == "" {
+		return ""
+	}
+	u, ok := a.Store.Users[uid]
+	if !ok || u.Banned {
+		return ""
+	}
+	return uid
+}
+
+func (a *App) recoverUserId(uidHash string) string {
+	memoMu.Lock()
+	uid, ok := uidHashReverse[uidHash]
+	memoMu.Unlock()
+	if ok {
+		return uid
+	}
+	for uid := range a.Store.Users {
+		if ipHash(uid) == uidHash {
+			return uid
+		}
+	}
+	return ""
+}
+
+type throttleReader struct {
+	base        io.Reader
+	bytesPerSec int64
+	mu          sync.Mutex
+	history     []throttleEntry
+}
+
+type throttleEntry struct {
+	at    int64
+	bytes int
+}
+
+func (t *throttleReader) Read(p []byte) (int, error) {
+	n, err := t.base.Read(p)
+	t.throttle(n)
+	return n, err
+}
+
+func (t *throttleReader) throttle(bytesRead int) {
+	if t.bytesPerSec <= 0 || bytesRead <= 0 {
+		return
+	}
+	now := time.Now().UnixMilli()
+	t.mu.Lock()
+	for len(t.history) > 0 && now-t.history[0].at > 1000 {
+		t.history = t.history[1:]
+	}
+	var windowBytes int64
+	for _, h := range t.history {
+		windowBytes += int64(h.bytes)
+	}
+	t.history = append(t.history, throttleEntry{at: now, bytes: bytesRead})
+	over := windowBytes + int64(bytesRead) - t.bytesPerSec
+	var sleepMs int
+	if over > 0 {
+		secs := float64(over) / float64(t.bytesPerSec)
+		sleepMs = int(secs*1000 + 0.999)
+		if sleepMs < 1 {
+			sleepMs = 1
+		}
+	}
+	t.mu.Unlock()
+	if sleepMs > 0 {
+		time.Sleep(time.Duration(sleepMs) * time.Millisecond)
+	}
+}
+
+func registerFileRoutes(mux *http.ServeMux, a *App) {
+	mux.HandleFunc("POST /api/files/upload", a.handleFileUpload)
+	mux.HandleFunc("GET /api/files/{id}/ticket", a.handleFileTicket)
+	mux.HandleFunc("GET /api/files/{id}", a.handleFileDownload)
+}
+
+func (a *App) canReadFile(meta *FileMeta, me string) bool {
+	if meta.UploaderId == me {
+		return true
+	}
+	a.Store.Lock()
+	defer a.Store.Unlock()
+	return a.Store.CanReadFile(meta.Id, meta.UploaderId, me)
+}
+
+func isImageMeta(m *FileMeta) bool {
+	ct := strings.ToLower(strings.TrimSpace(m.ContentType))
+	if strings.HasPrefix(ct, "image/") {
+		return true
+	}
+	ext := strings.ToLower(filepath.Ext(m.FileName))
+	return containsExt(allowedImageExt, ext)
+}
+
+func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
+	me := requireUserID(w, r)
+	if me == "" {
+		return
+	}
+
+	var retry int
+	if a.ActionRL.IsOverLimit("upload", me, 40, time.Minute, &retry) {
+		w.Header().Set("Retry-After", strconv.Itoa(retry))
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error":      "上传过于频繁，" + strconv.Itoa(retry) + " 秒后再试",
+			"retryAfter": retry,
+		})
+		return
+	}
+	if r.ContentLength > 0 && r.ContentLength > a.Files.Config.MaxFileBytes+2<<20 {
+		fail(w, http.StatusRequestEntityTooLarge, "文件超过大小限制")
+		return
+	}
+
+	// 仅 4MB 内存缓冲，其余溢写临时文件，避免并发上传把 64MB/请求 打进堆内存（内存放大 DoS）。
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
+		fail(w, http.StatusBadRequest, "文件为空")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	file, hdr, err := r.FormFile("file")
+	if err != nil || hdr == nil || hdr.Size == 0 {
+		fail(w, http.StatusBadRequest, "文件为空")
+		return
+	}
+	defer file.Close()
+
+	safeName, nameOK := CleanFileName(hdr.Filename, 120)
+	if !nameOK {
+		fail(w, http.StatusBadRequest, "文件名不合法")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(safeName))
+	kind, kindOK := normalizeUploadKind(r.FormValue("kind"))
+	if !kindOK {
+		fail(w, http.StatusBadRequest, "上传类型不合法")
+		return
+	}
+
+	if (kind == "avatar" || kind == "image") && !containsExt(allowedImageExt, ext) {
+		if kind == "avatar" {
+			fail(w, http.StatusBadRequest, "头像需为图片文件（PNG/JPG/GIF/WEBP/BMP/HEIC）")
+		} else {
+			fail(w, http.StatusBadRequest, "图片需为图片文件（PNG/JPG/GIF/WEBP/BMP/HEIC）")
+		}
+		return
+	}
+	if kind == "voice" && !containsExt(allowedAudioExt, ext) {
+		fail(w, http.StatusBadRequest, "语音需为音频文件（MP3/M4A/OGG/WAV/AMR/WEBM）")
+		return
+	}
+
+	cfg := a.Files.Config
+	var cap int64
+	switch kind {
+	case "voice":
+		cap = minInt64(cfg.MaxFileBytes, 10<<20)
+	case "avatar":
+		cap = minInt64(cfg.MaxFileBytes, cfg.MaxAvatarBytes)
+	default:
+		cap = cfg.MaxFileBytes
+	}
+	if hdr.Size > cap {
+		fail(w, http.StatusBadRequest, "文件超过大小限制（"+strconv.FormatInt(cap/1024/1024, 10)+"MB）")
+		return
+	}
+
+	var head []byte
+	if kind == "avatar" || kind == "image" {
+		head = make([]byte, 32)
+		n, _ := io.ReadFull(file, head)
+		head = head[:n]
+		if !imageMagicMatch(head, ext) {
+			result := "image-magic-reject"
+			errMsg := "图片不是真实的图片文件（已拒绝伪装/夹带文件）"
+			if kind == "avatar" {
+				result = "avatar-magic-reject"
+				errMsg = "头像不是真实的图片文件（已拒绝伪装/夹带文件）"
+			}
+			a.Log.Write("auth", map[string]any{
+				"ts":     Now(),
+				"result": result,
+				"user":   me,
+				"ext":    ext,
+				"ip":     clientIP(r),
+			})
+			fail(w, http.StatusBadRequest, errMsg)
+			return
+		}
+	}
+
+	var source io.Reader = file
+	if len(head) > 0 {
+		source = io.MultiReader(bytes.NewReader(head), file)
+	}
+
+	id, dedup, saveErr := a.Files.SaveAsync(source, ext, me, safeName, kind)
+	if saveErr != nil {
+		if qe := asQuotaError(saveErr); qe != nil {
+			fail(w, http.StatusRequestEntityTooLarge, qe.msg)
+			return
+		}
+		fail(w, http.StatusInternalServerError, "文件保存失败，请稍后重试")
+		return
+	}
+
+	displayName := a.Sw.Filter(safeName)
+	if displayName == "" {
+		displayName = safeName
+	}
+
+	a.Store.Lock()
+	if m2, ok := a.Store.Files[id]; ok && m2.UploaderId == me {
+		m2.FileName = displayName
+		if dedup {
+			m2.Kind = kind
+		}
+		a.Store.Unlock()
+	} else if dedup {
+		if orig, ok := a.Store.Files[id]; ok {
+			mine := &FileMeta{
+				Id:          newID(),
+				FileName:    displayName,
+				Size:        orig.Size,
+				ContentType: orig.ContentType,
+				Path:        orig.Path,
+				Hash:        orig.Hash,
+				UploaderId:  me,
+				Kind:        kind,
+				CreatedAt:   Now(),
+			}
+			a.Store.Files[mine.Id] = mine
+			a.Store.Unlock()
+			a.Files.TrackEntry(mine)
+			id = mine.Id
+		} else {
+			a.Store.Unlock()
+		}
+	} else {
+		a.Store.Unlock()
+	}
+	a.Files.PersistFiles()
+
+	note := ""
+	if dedup {
+		note = "已存在相同文件，复用原文件（未重复占用空间）"
+	}
+	ok(w, map[string]any{
+		"id":           id,
+		"url":          "/api/files/" + id + "?t=" + a.signTicket(id, me, clientIP(r)),
+		"kind":         kind,
+		"ext":          ext,
+		"size":         hdr.Size,
+		"deduplicated": dedup,
+		"note":         note,
+	})
+}
+
+func asQuotaError(err error) *StorageQuotaExceededError {
+	if qe, ok := err.(*StorageQuotaExceededError); ok {
+		return qe
+	}
+	return nil
+}
+
+func (a *App) handleFileTicket(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var meta *FileMeta
+	a.Store.Lock()
+	meta = a.Store.Files[id]
+	a.Store.Unlock()
+	if meta == nil || !fileExists(meta.Path) {
+		http.NotFound(w, r)
+		return
+	}
+	if !a.canReadFile(meta, currentUserID(r)) {
+		http.NotFound(w, r)
+		return
+	}
+	ok(w, map[string]any{"url": "/api/files/" + id + "?t=" + a.signTicket(id, currentUserID(r), clientIP(r))})
+}
+
+func (a *App) handleFileDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var meta *FileMeta
+	a.Store.Lock()
+	meta = a.Store.Files[id]
+	a.Store.Unlock()
+	if meta == nil || !fileExists(meta.Path) {
+		http.NotFound(w, r)
+		return
+	}
+
+	var me string
+	if currentClaims(r) != nil {
+		me = currentUserID(r)
+	} else {
+		t := r.URL.Query().Get("t")
+		me = a.verifyTicket(id, t, clientIP(r))
+		if me == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+	}
+
+	if !a.canReadFile(meta, me) {
+		// 引用豁免：仅图片；被设为头像 / 被可见朋友圈引用 → 登录用户可读。
+		if !isImageMeta(meta) || !a.fileExemptReadable(meta.Id, me) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+
+	a.streamFile(w, r, meta)
+}
+
+// 豁免引用索引（带 5 秒缓存，避免每次图片请求全表扫描）
+
+var fileExemptCache struct {
+	mu         sync.Mutex
+	at         time.Time
+	avatarSet  map[string]bool
+	momentRefs map[string][]string
+}
+
+func (a *App) fileExemptReadable(fileId, me string) bool {
+	now := time.Now()
+	fileExemptCache.mu.Lock()
+	stale := fileExemptCache.avatarSet == nil || now.Sub(fileExemptCache.at) > 5*time.Second
+	fileExemptCache.mu.Unlock()
+	if stale {
+		a.rebuildFileExemptCache()
+	}
+	fileExemptCache.mu.Lock()
+	isAvatar := fileExemptCache.avatarSet[fileId]
+	var mids []string
+	if !isAvatar {
+		if list := fileExemptCache.momentRefs[fileId]; len(list) > 0 {
+			mids = append([]string(nil), list...)
+		}
+	}
+	fileExemptCache.mu.Unlock()
+	if isAvatar {
+		return true
+	}
+	if len(mids) == 0 {
+		return false
+	}
+	a.Store.Lock()
+	defer a.Store.Unlock()
+	for _, mid := range mids {
+		if m := a.findMomentLocked(mid); m != nil && favMomentVisibleLocked(a.Store, m, me) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) rebuildFileExemptCache() {
+	avatars := map[string]bool{}
+	momentRefs := map[string][]string{}
+	a.Store.Lock()
+	for _, u := range a.Store.Users {
+		if u != nil && u.Avatar != "" {
+			avatars[u.Avatar] = true
+		}
+	}
+	for _, g := range a.Store.Groups {
+		if g != nil && g.Avatar != "" {
+			avatars[g.Avatar] = true
+		}
+	}
+	for _, mo := range a.Store.Moments {
+		if mo == nil {
+			continue
+		}
+		for _, img := range mo.Images {
+			if img != "" {
+				momentRefs[img] = append(momentRefs[img], mo.Id)
+			}
+		}
+	}
+	a.Store.Unlock()
+	fileExemptCache.mu.Lock()
+	fileExemptCache.avatarSet = avatars
+	fileExemptCache.momentRefs = momentRefs
+	fileExemptCache.at = time.Now()
+	fileExemptCache.mu.Unlock()
+}
+
+type throttleReadSeeker struct {
+	*throttleReader
+	seeker io.Seeker
+}
+
+func (t *throttleReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	t.mu.Lock()
+	t.history = nil
+	t.mu.Unlock()
+	return t.seeker.Seek(offset, whence)
+}
+
+func (a *App) streamFile(w http.ResponseWriter, r *http.Request, meta *FileMeta) {
+	ext := strings.ToLower(filepath.Ext(meta.Path))
+	inline := fileContentInlinePreviewable(ext)
+	limit := a.Files.Config.MaxDownloadBytesPerSecond
+
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// 受保护文件禁止浏览器/代理落盘缓存：撤回、移出会话、删消息后立即失去访问能力。
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Pragma", "no-cache")
+	if meta.ContentType != "" {
+		w.Header().Set("Content-Type", meta.ContentType)
+	}
+
+	if !inline {
+		name := meta.FileName
+		if name == "" {
+			name = filepath.Base(meta.Path)
+		}
+		disp := `attachment; filename="` + strings.ReplaceAll(name, `"`, ``) + `"`
+		disp += "; filename*=UTF-8''" + url.PathEscape(name)
+		w.Header().Set("Content-Disposition", disp)
+	}
+
+	f, err := os.Open(meta.Path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	var rs io.ReadSeeker = f
+	if limit > 0 {
+		rs = &throttleReadSeeker{throttleReader: &throttleReader{base: f, bytesPerSec: limit}, seeker: f}
+	}
+	http.ServeContent(w, r, meta.FileName, st.ModTime(), rs)
+}
+
+func minInt64(a, b int64) int64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func containsString(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

@@ -6,7 +6,7 @@
     </div>
 
     <div class="flex-grow-1 overflow-y-auto wx-scroll wx-profile-scroll pa-4">
-      <!-- 身份区：头像（真实照片，经 fileUrl 解析） + 昵称 + 手机号 -->
+
       <div class="wx-profile-hero">
         <div class="wx-profile-avatar-ring">
           <user-avatar
@@ -18,14 +18,12 @@
           />
         </div>
         <div class="text-h5 font-weight-medium mt-3">{{ user?.nickname ?? t('common.loading') }}</div>
-        <div v-if="user?.wxId || user?.phone" class="text-body-medium text-medium-emphasis mt-1">大面号：{{ user?.wxId || user?.phone }}</div>
+        <div v-if="user?.wxId || user?.phone" class="text-body-medium text-medium-emphasis mt-1">{{ t('me.wxid') }}：{{ user?.wxId || user?.phone }}</div>
       </div>
 
-      <!-- 详细资料卡（微信风格：白底圆角、细线分隔、图标+字段） -->
       <v-card class="wx-profile-card" flat>
         <v-card-title class="text-body-small text-medium-emphasis wx-profile-card-title">{{ t('profile.details') }}</v-card-title>
 
-        <!-- 备注（仅好友/自己） -->
         <div class="wx-profile-row">
           <span class="wx-profile-field-label">{{ t('profile.remark') }}</span>
           <div class="wx-profile-field-value">
@@ -42,7 +40,6 @@
           </div>
         </div>
 
-        <!-- 大面号 + 复制 -->
         <div class="wx-profile-row">
           <span class="wx-profile-field-label">{{ t('me.wxid') }}</span>
           <div class="wx-profile-field-value">
@@ -60,19 +57,16 @@
           </div>
         </div>
 
-        <!-- 地区 -->
         <div class="wx-profile-row">
           <span class="wx-profile-field-label">{{ t('me.region') }}</span>
           <span class="wx-profile-field-value text-body-medium text-medium-emphasis">{{ user?.region || '—' }}</span>
         </div>
 
-        <!-- 签名 -->
         <div class="wx-profile-row">
           <span class="wx-profile-field-label">{{ t('profile.signature') }}</span>
           <span class="wx-profile-field-value text-body-medium text-medium-emphasis wx-sig">{{ user?.signature || '—' }}</span>
         </div>
 
-        <!-- 保存备注：非自己时始终有「保存备注」确认按钮，改动后额外给「取消」还原 -->
         <div v-if="!isOwn" class="wx-profile-save">
           <v-btn v-if="dirty" color="medium-emphasis" size="small" variant="text" @click="remarkDraft = remarkOrigin">{{ t('common.cancel') }}</v-btn>
           <v-btn
@@ -84,7 +78,6 @@
         </div>
       </v-card>
 
-      <!-- 操作按钮区 -->
       <div class="wx-profile-actions">
         <v-btn
           v-if="!isOwn && isFriend"
@@ -154,7 +147,7 @@
   const user = ref<User | null>(null)
   const remarkDraft = ref('')
   const remarkOrigin = ref('')
-  /** 程序赋值（load 填充）不触发 watch；改回原值按钮自动消失 */
+
   const dirty = computed(() => remarkDraft.value !== remarkOrigin.value)
   const adding = ref(false)
 
@@ -162,7 +155,6 @@
     !isOwn.value && contacts.items.some(c => c.user?.id === contactId.value),
   )
 
-  /** 该联系人是否已被「我」拉黑。 */
   const blocked = computed(() =>
     contacts.items.find(c => c.user?.id === contactId.value)?.blocked ?? false,
   )
@@ -186,7 +178,6 @@
   const snack = ref(false)
   const snackMsg = ref('')
 
-  /* ---------- 大面号复制（clipboard + execCommand 兜底，失败降级提示） ---------- */
   const copiedWxId = ref(false)
   let copyTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -199,7 +190,7 @@
         await navigator.clipboard.writeText(wxid)
         ok = true
       }
-    } catch { /* 降级 */ }
+    } catch {  }
     if (!ok) {
       try {
         const ta = document.createElement('textarea')
@@ -227,7 +218,7 @@
       user.value = auth.user
       return
     }
-    // 同步 store.items（若尚未加载则先加载一次，供 blocked 等状态使用）
+
     if (contacts.items.length === 0) {
       await contacts.load().catch(() => {})
     }
@@ -238,7 +229,7 @@
       remarkOrigin.value = c.remark ?? ''
       return
     }
-    // 不是好友（如从群成员点进来）：直接查公开资料
+
     try {
       const res = await api.get(`/users/${contactId.value}`)
       user.value = res.data
@@ -254,11 +245,11 @@
       await contacts.setRemark(c.id, remarkDraft.value)
       remarkOrigin.value = remarkDraft.value
     } catch {
-      // 保存失败保持 dirty，用户可重试
+
     }
   }
   async function message () {
-    // 找该联系人的单聊会话；没有则由服务端创建/返回
+
     const conv = useConversationsStore()
     const s = conv.sessions.find(x => x.kind === 'private' && x.memberId === contactId.value)
     if (s) {
@@ -274,7 +265,6 @@
     }
   }
 
-  /** 拉黑 / 取消拉黑（toggle），危险操作先弹确认。 */
   async function toggleBlock () {
     const c = contacts.items.find(x => x.user?.id === contactId.value)
     if (!c) return
@@ -306,7 +296,6 @@
     }
   }
 
-  /** 删除好友关系（双向），危险操作先弹确认。 */
   async function removeFriend () {
     const c = contacts.items.find(x => x.user?.id === contactId.value)
     if (!c) return
@@ -328,9 +317,7 @@
   }
 
   function goBack () {
-    // 从群成员/群聊天进来的资料卡：返回原上下文（而非通讯录）。
-    // 关键点：从「群聊天详情」点头像进来时 query 带 convId —— 这时返回必须回那个群会话
-    // （chat-detail），而不是群设置页（group）；只有从群设置里点进成员资料才回群设置。
+
     const from = String(route.query.from ?? '')
     const gid = String(route.query.gid ?? '')
     const convId = String(route.query.convId ?? '')
@@ -347,12 +334,6 @@
 
   onMounted(load)
 
-  /**
-   * 桌面三栏（iPad/电脑）：右列详情面板按 detail 类型挂 key（同类型复用实例，不重新挂载），
-   * 所以 `/contacts/A` → `/contacts/B` 组件不重挂、onMounted 不会第二次执行 ——
-   * 不 watch 就"通讯录只能点一个人，换人得绕一圈"。手机端整页重挂没这问题。
-   * 与 ChatDetailPane 的 watch(route.params.id) 同一套路：id 变了就地重新拉数据。
-   */
   watch(contactId, (id, old) => {
     if (!id || id === old) return
     user.value = null
@@ -367,7 +348,6 @@
   border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
 }
 
-/* ---- 滚动容器：居中 + 最大宽度，避免超宽屏下内容被拉得太开 ---- */
 .wx-profile-scroll {
   display: flex;
   flex-direction: column;
@@ -377,7 +357,6 @@
   margin: 0 auto;
 }
 
-/* ---- 身份区（头像 + 昵称 + 手机号）---- */
 .wx-profile-hero {
   text-align: center;
   padding: 24px 0 8px;
@@ -392,7 +371,6 @@
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
 }
 
-/* ---- 详细资料卡（微信白底风格）---- */
 .wx-profile-card {
   width: 100%;
   border-radius: 14px;
@@ -452,7 +430,6 @@
   border-top: 1px solid rgb(var(--v-theme-wechat-divider, #e5e5e5));
 }
 
-/* ---- 大面号 ---- */
 .wx-wxid {
   font-family: 'Consolas', 'SF Mono', monospace;
   font-size: 13.5px;
@@ -469,7 +446,6 @@
   transform: scale(1.12);
 }
 
-/* ---- 操作按钮区 ---- */
 .wx-profile-actions {
   display: flex;
   flex-wrap: wrap;
@@ -493,7 +469,6 @@
   color: rgb(var(--v-theme-on-error));
 }
 
-/* 窄屏：按钮铺满，更易点 */
 @media (max-width: 480px) {
   .wx-profile-actions {
     flex-direction: column;

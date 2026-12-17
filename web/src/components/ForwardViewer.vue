@@ -16,7 +16,6 @@
         </span>
       </div>
 
-      <!-- QQ 式聊天记录阅读器：按时间顺序逐条展开，嵌套合并卡片可继续下钻 -->
       <div class="wx-fv-body">
         <div v-for="(m, i) in current?.msgs ?? []" :key="i" class="wx-fv-row">
           <user-avatar
@@ -68,7 +67,6 @@
   import { t } from '@/lib/i18n'
   import UserAvatar from '@/components/UserAvatar.vue'
 
-  /** 合并转发快照（服务端 Validate.ParseForwardJson 的输出结构；a = 发送者头像 fileId） */
   interface ForwardEntry {
     s?: string
     t?: number
@@ -85,14 +83,9 @@
     msgs: ForwardEntry[]
   }
 
-  /**
-   * 合并转发阅读器（QQ 式）：全屏按时间顺序展开每条原始消息；
-   * 包内再套合并卡片时进入下一层（栈式导航，返回键回上一层）。
-   */
   const props = defineProps<{ modelValue: boolean, bundle: ForwardBundle | null }>()
   const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
 
-  /** 阅读栈：最底是当前打开的合并卡片，点嵌套卡片入栈，返回键出栈 */
   const stack = ref<ForwardBundle[]>([])
   const current = computed(() => stack.value[stack.value.length - 1] ?? props.bundle)
 
@@ -129,15 +122,14 @@
   }
 
   function openNested (m: ForwardEntry) {
-    // 嵌套卡片：服务端不允许直接转发时包内不会有 forward 条目；
-    // 保险起见这里仍做兜底（理论上到不了）
+    // 嵌套卡片：服务端不允许直接转发时包内不会有 forward 条目；保险起见这里仍做兜底（理论上到不了）
     try {
       const b = JSON.parse(m.c ?? '{}') as ForwardBundle
       if (Array.isArray(b?.msgs)) {
         stack.value = [...stack.value, b]
         void loadImages(b)
       }
-    } catch { /* 嵌套内容损坏则忽略 */ }
+    } catch {  }
   }
 
   function nestedPreview (m: ForwardEntry) {

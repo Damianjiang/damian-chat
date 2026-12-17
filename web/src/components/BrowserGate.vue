@@ -1,7 +1,7 @@
 <template>
   <div class="wx-gate">
     <div class="wx-gate-inner">
-      <!-- 上半部分：Vuetify 组件。浏览器太旧渲染不出这些组件时，这里是空白/错版 -->
+
       <v-card class="wx-gate-card" flat>
         <div class="d-flex align-center gap-4 pa-4">
           <v-avatar color="primary" size="64">
@@ -30,7 +30,6 @@
         </div>
       </v-card>
 
-      <!-- 下半部分：两个纯 HTML 按钮，旧版浏览器也能显示 -->
       <div class="wx-gate-question">{{ t('gate.question') }}</div>
 
       <div class="wx-gate-actions">
@@ -43,7 +42,6 @@
         </button>
       </div>
 
-      <!-- 看不到：版本过低（固定文案 + 四个浏览器下载） -->
       <div v-if="blocked" class="wx-gate-blocked">
         <h1>{{ t('gate.blocked') }}</h1>
         <p>{{ t('gate.upgrade') }}</p>
@@ -111,7 +109,6 @@
   flex-wrap: wrap;
 }
 
-/* 纯 CSS 按钮：不依赖 Vuetify，旧版浏览器也能渲染 */
 .wx-gate-btn {
   min-width: 160px;
   padding: 10px 18px;

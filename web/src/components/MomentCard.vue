@@ -27,13 +27,11 @@
           >
         </div>
 
-        <!-- 点赞：有人赞时显示 -->
         <div v-if="likeNames" class="wx-moment-likes">
           <v-icon color="primary" icon="mdi-heart" size="16" />
           <span>{{ likeNames }}</span>
         </div>
 
-        <!-- 评论 -->
         <div v-if="m.comments.length > 0" class="wx-moment-comments">
           <div v-for="c in m.comments" :key="c.id" class="wx-moment-comment">
             <strong>{{ c.nickname }}</strong>
@@ -41,7 +39,6 @@
           </div>
         </div>
 
-        <!-- 操作：与内容区分隔，按钮放大、间距放宽，不再挤成一坨 -->
         <div class="wx-moment-actions">
           <v-btn
             :prepend-icon="likedByMe ? 'mdi-heart' : 'mdi-heart-outline'"
@@ -105,14 +102,8 @@
 
   const display = useDisplay()
 
-  /** 模板内访问当前动态的别名 */
   const m = computed(() => props.moment)
 
-  /**
-   * 朋友圈图片存的是「fileId」（32 位 hex），不是 URL。
-   * 必须经 fileUrl 解析成带鉴权的 blob 再渲染，否则 <img> 直接拿 fileId 当 src → 全显示不出
-   * （用户看到的"朋友圈图片/布局不对"根因）。预览也传解析后的 URL。
-   */
   const resolvedImages = ref<string[]>([])
 
   async function resolveImages () {
@@ -126,12 +117,12 @@
     resolvedImages.value = resolvedImages.value.filter(u => u.length > 0)
   }
 
-  // 只盯 images 引用（点赞/评论会改 moment 的其他字段）：deep 侦听整个 moment
-  // 会在每次点赞/评论时把评论+点赞数组整体走一遍再全量重解析图片
-  watch(() => props.moment.images, () => { void resolveImages() }, { deep: true })
+watch(
+  () => (props.moment.images ?? []).join('\u0000'),
+  () => { void resolveImages() },
+)
   onMounted(resolveImages)
 
-  /** 手机 3 列 / iPad 4 列 / 电脑 5 列 */
   const cols = computed(() => {
     if (display.lgAndUp.value) return 5
     if (display.mdAndUp.value) return 4
@@ -163,7 +154,6 @@
   word-break: break-word;
 }
 
-/* 评论同样支持多行（Shift+Enter 发送）：换行原样显示 */
 .wx-comment-text {
   white-space: pre-wrap;
   word-break: break-word;
@@ -195,7 +185,6 @@
 }
 
 .wx-moment-comment strong {
-  /* 不再 flex-shrink:0：超长无空格昵称会横向顶破评论区，改为可换行 */
   flex-shrink: 1;
   min-width: 0;
   overflow-wrap: anywhere;

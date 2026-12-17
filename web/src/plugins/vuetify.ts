@@ -1,23 +1,13 @@
-/**
- * plugins/vuetify.ts
- *
- * WeChat-style theme overrides on top of the official scaffold.
- * Framework documentation: https://vuetifyjs.com
- */
-
-// Composables
 import { createVuetify } from 'vuetify'
 import { aliases } from 'vuetify/iconsets/mdi'
+import { en as vEn, zhHans as vZhHans, zhHant as vZhHant } from 'vuetify/locale'
 
 import { currentPreset, getThemeId, getThemeMode, prefersDark, resolveDark } from '@/lib/theme'
 import { isLowPerf } from '@/lib/perf'
-// 图标：改用内联 SVG（@mdi/js 矢量路径，fill: currentColor）。
-// 不再引入 @mdi/font webfont（3.6MB 字体在旧设备未应用时 PUA 字形回退成黑豆腐块）。
+// 图标：改用内联 SVG（@mdi/js 矢量路径，fill: currentColor）。不再引入 @mdi/font webfont（3.6MB 字体在旧设备未应用时 PUA 字形回退成黑豆腐块）。
 import { MdiSvgIcon } from '@/lib/mdi-svg'
-// Styles
 import 'vuetify/styles'
 
-/** 按当前选中的预设生成 Vuetify 主题（主色随主题切换） */
 function buildTheme (dark: boolean) {
   const p = currentPreset()
   const adapt = (hex: string, amt: number) => {
@@ -28,16 +18,66 @@ function buildTheme (dark: boolean) {
     const b = clamp((n & 0xff) + amt)
     return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)
   }
-  // 暗色下主色提亮，保证对比度
+
   const primary = dark ? adapt(p.primary, 30) : p.primary
 
-  // 我的气泡色：主色向白色混合 65%（原硬编码 #95EC69 不随主题变，
-  // 换主题后聊天页气泡还是绿色 —— "强调色改了没完全生效"的根因之一）
   const bubbleMe = (() => {
     const n = Number.parseInt(p.primary.slice(1), 16)
     const mix = (v: number) => Math.round(v + (255 - v) * 0.65)
     return '#' + ((1 << 24) + (mix(n >> 16) << 16) + (mix((n >> 8) & 0xff) << 8) + mix(n & 0xff)).toString(16).slice(1)
   })()
+
+  const vars = dark
+    ? {
+        'border-radius': '10px',
+        'border-color': '#FFFFFF',
+        'border-opacity': 0.12,
+        'shadow-color': '#000000',
+        'high-emphasis-opacity': 1,
+        'medium-emphasis-opacity': 0.7,
+        'disabled-opacity': 0.5,
+        'idle-opacity': 0.1,
+        'hover-opacity': 0.04,
+        'focus-opacity': 0.12,
+        'selected-opacity': 0.08,
+        'activated-opacity': 0.12,
+        'pressed-opacity': 0.16,
+        'dragged-opacity': 0.08,
+        'theme-kbd': '#424242',
+        'theme-on-kbd': '#FFFFFF',
+        'theme-code': '#343434',
+        'theme-on-code': '#CCCCCC',
+        'theme-on-dark': '#FFFFFF',
+        'theme-on-light': '#000000',
+        'elevation-overlay-color': 'white',
+        'elevation-overlay-opacity-step': '2%',
+        'highlight-opacity': '20%',
+      }
+    : {
+        'border-radius': '10px',
+        'border-color': '#000000',
+        'border-opacity': 0.12,
+        'shadow-color': '#000000',
+        'high-emphasis-opacity': 0.87,
+        'medium-emphasis-opacity': 0.6,
+        'disabled-opacity': 0.38,
+        'idle-opacity': 0.04,
+        'hover-opacity': 0.04,
+        'focus-opacity': 0.12,
+        'selected-opacity': 0.08,
+        'activated-opacity': 0.12,
+        'pressed-opacity': 0.12,
+        'dragged-opacity': 0.08,
+        'theme-kbd': '#EEEEEE',
+        'theme-on-kbd': '#000000',
+        'theme-code': '#F5F5F5',
+        'theme-on-code': '#000000',
+        'theme-on-dark': '#FFFFFF',
+        'theme-on-light': '#000000',
+        'elevation-overlay-color': 'black',
+        'elevation-overlay-opacity-step': '2%',
+        'highlight-opacity': '8%',
+      }
 
   return dark
     ? {
@@ -67,9 +107,10 @@ function buildTheme (dark: boolean) {
           'wechat-text-primary': '#E9ECEF',
           'wechat-text-secondary': '#9BA1A6',
         },
-        variables: { 'border-radius': '10px' },
+        variables: vars,
       }
     : {
+        dark: false,
         colors: {
           primary,
           'on-primary': '#FFFFFF',
@@ -95,13 +136,12 @@ function buildTheme (dark: boolean) {
           'wechat-text-primary': '#181818',
           'wechat-text-secondary': '#888888',
         },
-        variables: { 'border-radius': '10px' },
+        variables: vars,
       }
 }
 
 const darkNow = resolveDark()
 
-/** 供主题 store 在运行时重建两套主题（切主色/切明暗时调用） */
 export function buildThemes () {
   return { light: buildTheme(false), dark: buildTheme(true) }
 }
@@ -109,11 +149,15 @@ export function buildThemes () {
 const light = buildTheme(false)
 const dark = buildTheme(true)
 
-// 低端机（手机/平板/旧电脑）：全局关掉按压涟漪。涟漪是每次点按都要创建/动画/回收
-// 一个 DOM 层，低端机上是最容易被感知的「点一下卡一下」来源之一。
 const lowPerf = isLowPerf()
 
 export default createVuetify({
+
+  locale: {
+    locale: 'zhHans',
+    fallback: 'en',
+    messages: { zhHans: vZhHans, zhHant: vZhHant, en: vEn },
+  },
   defaults: lowPerf
     ? {
         VBtn: { ripple: false },
@@ -137,17 +181,14 @@ export default createVuetify({
   icons: {
     defaultSet: 'mdi',
     aliases,
-    // component 换成自研的 SVG 渲染器（@mdi/js 矢量路径 + fill:currentColor），
-    // aliases 仍复用 vuetify/iconsets/mdi 的 $close/$chevron-right 等内部别名。
-    // MdiSvgIcon 的 props（tag 带默认值）与 Vuetify 内部 IconComponent（tag 必填）结构不完全一致，
-    // 做一次类型断言对齐；运行期渲染行为不变（Vuetify 传 tag/icon/class/style）。
+
     sets: {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       mdi: { component: MdiSvgIcon as any },
     },
   },
   theme: {
-    // 亮/暗两套都按当前主色生成，切换主色时整体换肤
+
     defaultTheme: darkNow ? 'dark' : 'light',
     themes: {
       light,

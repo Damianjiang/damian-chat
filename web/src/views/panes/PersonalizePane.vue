@@ -6,13 +6,13 @@
     </div>
 
     <div class="wx-personalize-bg flex-grow-1 overflow-y-auto wx-scroll pa-2">
-      <!-- 外观：主题配色 / 深色模式 / 字体大小（从设置根目录移入） -->
+
       <v-list bg-color="surface" class="wx-settings-group">
         <v-subheader>{{ t('personalize.appearance') }}</v-subheader>
 
         <v-list-item>
           <v-list-item-title>{{ t('login.personalize.theme') }}</v-list-item-title>
-          <!-- 用户反馈「个性化改颜色不知道有啥用」：说明它改的是哪些地方，而不是只给几个色点 -->
+
           <v-list-item-subtitle class="text-body-small">{{ t('personalize.theme.desc') }}</v-list-item-subtitle>
           <template #append>
             <div class="dm-theme-swatches">
@@ -22,7 +22,7 @@
                 class="dm-swatch"
                 :class="{ 'dm-swatch-active': p.id === theme.themeId }"
                 :style="{ background: p.primary }"
-                :title="p.name"
+                :title="t('theme.' + p.id)"
                 type="button"
                 @click="theme.setTheme(p.id)"
               />
@@ -58,7 +58,6 @@
         </v-list-item>
       </v-list>
 
-      <!-- 组件与特效 -->
       <v-list bg-color="surface" class="wx-settings-group mt-2">
         <v-subheader>{{ t('personalize.fx') }}</v-subheader>
 
@@ -96,7 +95,6 @@
 
     <v-snackbar v-model="snack" color="success" :timeout="1800">{{ snackMsg }}</v-snackbar>
 
-    <!-- 字体大小预览：选一个字号，右侧按该字号实时渲染样张，应用/还原 -->
     <v-dialog v-model="fontDialog" max-width="420">
       <v-card>
         <v-card-title class="text-body-large">{{ t('login.personalize.font') }}</v-card-title>
@@ -128,7 +126,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 组件半透明度：点击行弹出，窗内滑条实时调节（草稿 + 应用，与字体预览同一交互范式） -->
     <v-dialog v-model="alphaDialog" max-width="360">
       <v-card>
         <v-card-title class="text-body-large">{{ t('personalize.alpha') }}</v-card-title>
@@ -190,16 +187,13 @@
     router.push({ name: 'settings' })
   }
 
-  /* ---------- 字体大小（与登录页/旧设置页共用 wx_font_level） ---------- */
-  /** FONT_LABELS 是 i18n key（font.s/font.m/…），经 t() 翻译后响应语言切换 */
   const fontLabels = computed(() => FONT_LABELS.map(k => t(k)))
   const fontScales = FONT_SCALES
   const fontLevel = ref(getFontLevel())
-  /** 打开预览弹窗 + 在弹窗内实时预览的草稿级别（点「应用」才真正改全站字号） */
+
   const fontDialog = ref(false)
   const fontDraft = ref(0)
 
-  /** 弹窗里样张用的预览字号（px），随 fontDraft 实时变化，不影响当前全站字号 */
   const fontPreviewPx = computed(() => (16 * (fontScales[fontDraft.value] ?? 1)).toFixed(1))
 
   function openFontDialog () {
@@ -207,12 +201,10 @@
     fontDialog.value = true
   }
 
-  /** 弹窗内点「小/标准/大/特大」：只更新预览样张，不应用 */
   function previewFont (level: number) {
     fontDraft.value = level
   }
 
-  /** 弹窗内点「应用」：走共享 saveFontLevel（即时生效 + 落盘，刷新后 initPersonalize 自动恢复） */
   function applyFontDraft () {
     fontLevel.value = fontDraft.value
     saveFontLevel(fontDraft.value)
@@ -220,11 +212,10 @@
     toast(t('personalize.font.saved', { n: fontLabels.value[fontDraft.value]! }))
   }
 
-  /* ---------- 特效开关 / 半透明（背景图功能已移除） ---------- */
   const motion = ref(true)
   const ripple = ref(true)
   const alpha = ref(100)
-  /** 半透明度弹窗（点击行 → 窗内滑条调节，与字体预览同一「草稿 + 应用」范式） */
+
   const alphaDialog = ref(false)
   const alphaDraft = ref(100)
 
@@ -233,7 +224,6 @@
     alphaDialog.value = true
   }
 
-  /** 弹窗内点「应用」：真正落盘并实时生效，关掉弹窗 */
   function applyAlphaDraft () {
     const n = Math.min(100, Math.max(50, Math.round(alphaDraft.value)))
     alpha.value = n
@@ -242,19 +232,17 @@
     toast(t('personalize.alpha.saved', { n }))
   }
 
-  /** 任一特效开关变化 → 整体保存（ripple/motion 一起落盘 + 实时生效） */
   function toggleFx () {
     saveFx({ ripple: ripple.value, motion: motion.value })
   }
 
   onMounted(() => {
-    // 恢复持久化的特效开关与半透明
+
     const fx = getFx()
     motion.value = fx.motion
     ripple.value = fx.ripple
     alpha.value = getAlpha()
 
-    // 恢复字号（共享持久化，main.ts 启动时已应用，这里同步 ref 显示）
     fontLevel.value = getFontLevel()
   })
 </script>
@@ -273,14 +261,12 @@
   overflow: hidden;
 }
 
-/* 字号行：当前字号标签 */
 .wx-font-cur {
   font-size: 12px;
   min-width: 30px;
   text-align: right;
 }
 
-/* 字体预览弹窗：左侧选项列 + 右侧实时样张 */
 .wx-font-opt-col {
   display: flex;
   flex-direction: column;
@@ -313,7 +299,6 @@
   margin: 0 0 6px;
 }
 
-/* 半透明度弹窗预览：底盒半透明 + 内卡片跟随草稿透明度，直观看出透出程度 */
 .wx-alpha-preview {
   min-height: 120px;
   padding: 12px;
@@ -335,7 +320,7 @@
 }
 
 .wx-mode-toggle {
-  /* 150px 装不下三个按钮（「跟随系统/System」被截半）：放宽到 210px */
+
   width: 210px;
   justify-content: space-between;
 }
@@ -345,7 +330,6 @@
   height: 30px;
 }
 
-/* 主题色板 */
 .dm-theme-swatches {
   display: flex;
   gap: 6px;

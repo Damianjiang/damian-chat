@@ -7,13 +7,12 @@
     @update:model-value="v => emit('update:modelValue', v)"
   >
     <v-card color="wechat-chat-bg">
-      <!-- 顶栏：返回 + 标题 -->
+
       <div class="wx-fp-bar d-flex align-center px-2">
         <v-btn icon="mdi-arrow-left" variant="text" @click="close" />
         <div class="text-body-large font-weight-medium">{{ title }}</div>
       </div>
 
-      <!-- 搜索 -->
       <div class="px-3 pb-1">
         <v-text-field
           v-model="kw"
@@ -26,7 +25,6 @@
         />
       </div>
 
-      <!-- 会话列表：真实头像 + 多选框 -->
       <div class="wx-fp-list">
         <button
           v-for="s in filteredSessions"
@@ -58,7 +56,6 @@
         </div>
       </div>
 
-      <!-- 底部操作（多选模式）：已选计数 + 转发 -->
       <div v-if="mode === 'multi'" class="wx-fp-bar d-flex align-center px-4 py-2">
         <span class="text-body-small text-medium-emphasis">
           {{ t('chat.forward.picked', { n: picked.size }) }}
@@ -84,11 +81,6 @@
   import { useContactsStore } from '@/stores/contacts'
   import type { Conversation } from '@/types'
 
-  /**
-   * 全屏转发选择器（微信/QQ 同款形态）：真实头像 + 搜索 + 多选批量。
-   * single 模式点一行立即回传一个会话；multi 模式勾选后统一确认回传集合。
-   * 头像来源：联系人 / 我的群聊（会话 id 本身不含头像，memberId 才指向人/群）。
-   */
   const props = defineProps<{
     modelValue: boolean
     mode: 'single' | 'multi'

@@ -4,7 +4,6 @@
       <div class="wx-pane-titlebar">
         <span class="wx-pane-title">{{ t('nav.contacts') }}</span>
 
-        <!-- 手动刷新：新申请/群变化即拉即得（另配合 FriendRequested 实时推送自动刷新） -->
         <v-btn
           class="ml-auto"
           icon="mdi-refresh"
@@ -31,7 +30,6 @@
         variant="solo"
       />
 
-      <!-- 微信式功能入口行：新的朋友 / 发起群聊 / 添加朋友（不用再翻进群设置找入口） -->
       <div class="wx-quick-entries">
         <button class="wx-quick-entry" type="button" @click="requestsSheet = true">
           <span class="wx-quick-icon" style="background:#F7B500">
@@ -73,7 +71,6 @@
               {{ r.from?.nickname }}
             </template>
 
-            <!-- 申请留言单独一行完整展示（原来挤在昵称后面，长留言看不全） -->
             <template #subtitle>
               <span class="text-body-small text-medium-emphasis">{{ r.message || t('contacts.request.noMsg') }}</span>
             </template>
@@ -86,7 +83,29 @@
         </v-list>
 
         <v-list class="wx-entry-list wx-stagger">
-          <!-- 群聊：点击打开「我的群聊」列表（我参加的群 + 未读 + 成员数），点群直接进群 -->
+
+          <v-list-item class="wx-system-notice-row" @click="openSystemNotice">
+            <template #prepend>
+              <span class="wx-sys-avatar">
+                <v-icon color="white" icon="mdi-bullhorn" size="20" />
+              </span>
+            </template>
+            <v-list-item-title>{{ t('sys.notice.title') }}</v-list-item-title>
+            <v-list-item-subtitle class="text-body-small">{{ t('sys.notice.contactHint') }}</v-list-item-subtitle>
+            <template #append>
+              <v-badge
+                v-if="systemUnread > 0"
+                color="wechat-unread"
+                :content="systemUnread > 99 ? '99+' : systemUnread"
+                :model-value="true"
+              />
+              <v-icon v-else icon="mdi-chevron-right" />
+            </template>
+          </v-list-item>
+        </v-list>
+
+        <v-list class="wx-entry-list wx-stagger">
+
           <v-list-item @click="groupsSheet = true">
             <template #prepend><v-icon color="primary" icon="mdi-account-multiple" /></template>
             <v-list-item-title>{{ t('contacts.groups') }}<span v-if="myGroups.length" class="text-body-small ml-2 text-medium-emphasis">{{ myGroups.length }}</span></v-list-item-title>
@@ -130,7 +149,6 @@
       />
     </div>
 
-    <!-- 联系人右键 / 长按菜单：拉黑(取消)、删除好友 -->
     <ContextMenu
       v-model="contactMenu"
       :x="menuPoint.x" :y="menuPoint.y" :width="180"
@@ -165,7 +183,6 @@
       </v-card>
     </v-bottom-sheet>
 
-    <!-- 新的朋友：完整展示申请（头像/昵称/留言 + 通过/拒绝），与列表顶部同步数据 -->
     <v-bottom-sheet v-model="requestsSheet" max-width="440" scrollable>
       <v-card class="pa-2">
         <div class="d-flex align-center pa-2">
@@ -196,7 +213,6 @@
       </v-card>
     </v-bottom-sheet>
 
-    <!-- 发起群聊：从通讯录直接选好友建群（原来要绕到聊天页 → 添加群聊，入口太深） -->
     <v-bottom-sheet v-model="createSheet" max-width="440" scrollable>
       <v-card class="pa-2">
         <div class="text-body-large font-weight-medium pa-2">{{ t('contacts.entry.createGroup') }}</div>
@@ -239,13 +255,10 @@
       </v-card>
     </v-bottom-sheet>
 
-    <!-- 我的群聊：从「通讯录 → 群聊」入口打开，列出我参加的所有群（未读 + 成员数），点群直接进群 -->
     <v-bottom-sheet v-model="groupsSheet" max-width="440" scrollable>
       <v-card class="pa-2">
         <div class="text-body-large font-weight-medium pa-2">{{ t('contacts.my.groups') }}</div>
 
-        <!-- 通过群号加群（QQ 式）：输群号 → lookup → 按加群方式分流：
-             open 直接进 / question 显示问题作答 / approve 填理由交申请 / none 拒绝所有人 -->
         <div class="pa-2">
           <div class="text-body-small text-medium-emphasis mb-1">{{ t('contacts.join.by.no') }}</div>
           <div class="d-flex align-center ga-2">
@@ -261,7 +274,6 @@
             <v-btn color="primary" :disabled="!joinNo.trim() || joinBusy" @click="lookUpJoin">{{ t('contacts.join.btn') }}</v-btn>
           </div>
 
-          <!-- 查到群后的第二步：按加群方式显示问题作答 / 入群理由 -->
           <div v-if="joinPending" class="mt-2 pa-2 rounded-lg" style="background: rgba(127,127,127,0.1)">
             <div class="text-body-medium font-weight-medium">{{ joinPending.name }}</div>
             <div class="text-caption text-medium-emphasis mb-1">{{ joinPolicyHint(joinPending.policy) }}</div>
@@ -341,10 +353,20 @@
   import ContextMenu from '@/components/ContextMenu.vue'
   import { confirm } from '@/lib/confirm'
   import { useConversationsStore } from '@/stores/conversations'
+  import { SYSTEM_CONV_ID } from '@/types'
 
   const router = useRouter()
   const contacts = useContactsStore()
   const conversations = useConversationsStore()
+
+  const systemUnread = computed(() => conversations.sessions.find(s => s.id === SYSTEM_CONV_ID)?.unread ?? 0)
+
+  async function openSystemNotice () {
+    if (!conversations.sessions.some(s => s.id === SYSTEM_CONV_ID)) {
+      await conversations.loadSessions().catch(() => {})
+    }
+    router.push({ name: 'chat-detail', params: { id: SYSTEM_CONV_ID } })
+  }
 
   const kw = ref('')
   const listRef = ref<HTMLElement | null>(null)
@@ -354,7 +376,6 @@
   const snack = ref(false)
   const snackMsg = ref('')
 
-  /* 手动刷新：联系人 / 好友申请 / 群列表 / 会话全部重拉（FriendRequested 推送之外的兜底） */
   const refreshing = ref(false)
   async function refreshAll () {
     refreshing.value = true
@@ -372,15 +393,13 @@
     }
   }
 
-  /* 「新的朋友」弹层：完整展示申请 + 留言，接收实时推送后数据同步 */
   const requestsSheet = ref(false)
 
-  /* 发起群聊（通讯录直选好友建群） */
   const createSheet = ref(false)
   const newGroupName = ref('')
   const picked = ref<string[]>([])
   const creating = ref(false)
-  // 重开弹层清空上次勾选：残留会把不相关好友拉进新群
+
   watch(createSheet, v => {
     if (v) {
       picked.value = []
@@ -395,7 +414,7 @@
     else picked.value.splice(i, 1)
   }
   async function submitCreateGroup () {
-    // 群聊下限：至少 2 位好友（加自己 ≥3 人），只选 1 个人请直接私聊
+
     if (picked.value.length < 2) {
       snackMsg.value = t('contacts.group.min')
       snack.value = true
@@ -418,22 +437,18 @@
     }
   }
 
-  /* 实时好友申请提示：收到 FriendRequested 推送 → 弹 snackbar（列表同时已自动刷新） */
   watch(() => contacts.latestRequest, (r) => {
     if (!r) return
     snackMsg.value = t('contacts.request.incoming', { name: r.from?.nickname ?? t('contacts.peer'), msg: r.message || t('contacts.request.noMsg') })
     snack.value = true
   })
 
-  /* 「群聊」入口 → 我的群聊列表弹窗（真实数据：我参加的所有群，点群直接进） */
   const groupsSheet = ref(false)
 
-  /* 通过群号加群（QQ 式）：输群号 → lookup（后端只回公开聚合信息，不泄露成员名单）→
-     开放群直接 POST /join 入群；审批群交申请等群主点头。已成员幂等。 */
   const joinNo = ref('')
   const joinBusy = ref(false)
   const joinHint = ref('')
-  /** lookup 到的待加入群（question/approve 需要第二步输入：答案 / 理由） */
+
   const joinPending = ref<{ id: string, name: string, policy: string, question?: string } | null>(null)
   const joinAnswer = ref('')
   const joinNote = ref('')
@@ -468,13 +483,13 @@
         return
       }
       if (g.joinPolicy === 'question' || g.joinPolicy === 'approve') {
-        // 需要作答/填理由：留在表单里等用户确认（confirmJoin 提交）
+
         joinPending.value = { id: g.id, name: g.name, policy: g.joinPolicy, question: g.joinQuestion }
         joinAnswer.value = ''
         joinNote.value = ''
         return
       }
-      // open：直接进
+
       await doJoin(g.id, {}, 'open')
     } catch (error: any) {
       const code = error?.response?.status
@@ -505,7 +520,7 @@
     joinPending.value = null
     groupsSheet.value = false
     if (policy === 'open' || policy === 'question') {
-      // 直接入群（open / question 答对）：跳进群聊
+
       snackMsg.value = t('contacts.joined.name', { name: id })
       snack.value = true
       await conversations.loadSessions()
@@ -516,7 +531,6 @@
     }
   }
 
-  /* 联系人右键 / 长按菜单（拉黑 / 删除好友） */
   const contactMenu = ref(false)
   const menuContact = ref<Contact | null>(null)
   const menuPoint = ref({ x: 0, y: 0 })
@@ -578,22 +592,17 @@
 
   const keywordMode = computed(() => kw.value.trim().length > 0)
 
-  /** 群聊未读消息总数：所有群会话(kind==='group')的 unread 求和。
-   *  红点语义 = 消息数（不是群数量）；实时消息进来会实时更新 sessions[].unread。 */
   const groupUnread = computed(() =>
-    // 静音群不计入角标（与聊天列表的红点弱化语义一致）
+
     conversations.sessions.filter(s => s.kind === 'group' && !s.muted).reduce((sum, s) => sum + (s.unread || 0), 0))
 
-  /** 我参加的所有群（数据源 contacts.groups，onMounted 已 loadGroups）。 */
   const myGroups = computed(() => contacts.groups)
 
-  /** 某群的未读总数（按 group conversation 的 memberId=groupId 匹配会话 unread）。 */
   function groupUnreadOf (g: Group) {
     const s = conversations.sessions.find(x => x.kind === "group" && x.memberId === g.id)
     return s?.unread || 0
   }
 
-  /** 点群进入该群聊天详情（GroupPane 路由 name: group）。 */
   function openGroup (g: Group) {
     groupsSheet.value = false
     router.push({ name: "group", params: { id: g.id } })
@@ -628,7 +637,6 @@
     if (c) openContact(c)
   }
 
-  /** 只显示实际存在的字母，避免右侧拖出一长条 A-Z */
   const availableLetters = computed(() => Object.keys(grouped.value).slice().sort())
 
   function scrollToLetter (l: string) {
@@ -636,10 +644,6 @@
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  // 搜索为纯本地过滤（filtered computed）：此前 onSearch 调 contacts.load(kw)
-  // 会把 store.items 替换成搜索结果，退出搜索态后通讯录不恢复，且每键一次请求
-
-  /** 通过/拒绝好友申请：失败必须给反馈，否则用户点了没反应会反复点。 */
   async function answerRequest (id: string, accept: boolean) {
     const target = contacts.requests.find(r => r.id === id)
     try {
@@ -667,16 +671,14 @@
   }
 
   onMounted(async () => {
-    // 通讯录页本身展示「新朋友 / 群聊 / 联系人」；群聊红点是"群未读消息总数"，
-    // 未读数在 conversations store 里 —— 挂载时拉一次会话列表让它可用，
-    // 之后实时消息进来 applyIncoming 会自动更新 sessions[].unread（红点随之实时变化）。
+
     conversations.loadSessions().catch(() => {})
     await Promise.allSettled([contacts.load(), contacts.loadIndex(), contacts.loadRequests(), contacts.loadGroups()])
   })
 </script>
 
 <style scoped>
-/* 标题行：标题绝对居中，右侧按钮靠右 */
+
 .wx-pane-titlebar {
   position: relative;
   display: flex;
@@ -698,7 +700,7 @@
   top: 0;
   z-index: 2;
   background: rgb(var(--v-theme-wechat-chat-bg));
-  /* 补内缩：之前紧贴左边框，字母和头像都对不齐 */
+
   padding-left: 16px !important;
   min-height: 28px;
   display: flex;
@@ -711,9 +713,6 @@
   border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
 }
 
-/* 微信式功能入口行：三列等宽，彩色圆角图标 + 小字标签。
-   小屏压缩：矮屏（<680px，无键盘的普通手机）上图标/间距再收一档 ——
-   此前顶部三块（标题栏+搜索+入口卡）占掉 ~180px，小屏朋友列表一屏见不到人 */
 .wx-quick-entries {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -760,6 +759,22 @@
 .wx-quick-label {
   font-size: 11px;
   color: rgb(var(--v-theme-wechat-text-secondary));
+}
+
+.wx-system-notice-row {
+  cursor: pointer;
+}
+
+.wx-sys-avatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #ff9d3c, #f25c05);
+  box-shadow: 0 1px 4px rgba(242, 92, 5, 0.28);
 }
 @media (max-height: 680px) {
   .wx-pane-header { padding-top: 4px !important; padding-bottom: 4px !important; }

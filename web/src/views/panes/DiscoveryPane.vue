@@ -23,7 +23,6 @@
       </v-list-item>
     </v-list>
 
-    <!-- 扫一扫：真实摄像头 + jsQR 解析 -->
     <qr-scanner v-model="scanDialog" />
   </v-sheet>
 </template>

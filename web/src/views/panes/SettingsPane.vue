@@ -2,12 +2,12 @@
   <v-sheet class="wx-panes" flat>
     <div class="wx-pane-bar wx-chat-bar">
       <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
-      <!-- 连点「设置」5 次 = 解锁开发者模式（见 onTitleClick） -->
+
       <v-toolbar-title class="text-body-large font-weight-medium" @click="onTitleClick">{{ t('settings.title') }}</v-toolbar-title>
     </div>
 
     <div class="wx-settings-bg flex-grow-1 overflow-y-auto wx-scroll pa-2">
-      <!-- 账号 -->
+
       <v-list bg-color="surface" class="wx-settings-group">
         <v-list-item @click="router.push({ name: 'profile' })">
           <v-list-item-title>{{ t('settings.profile') }}</v-list-item-title>
@@ -19,7 +19,6 @@
           <template #append><v-icon icon="mdi-chevron-right" /></template>
         </v-list-item>
 
-        <!-- 大面号：显示当前号，点击进修改对话框（PUT /users/me/wxid，服务端有冷却期） -->
         <v-list-item @click="openWxidDialog">
           <v-list-item-title>{{ t('account.wxid') }}</v-list-item-title>
           <template #append>
@@ -28,7 +27,6 @@
           </template>
         </v-list-item>
 
-        <!-- 邮箱：显示绑定状态，点击进绑定/换绑对话框（PUT /users/me/email） -->
         <v-list-item @click="openEmailDialog">
           <v-list-item-title>{{ t('account.email') }}</v-list-item-title>
           <template #append>
@@ -37,7 +35,6 @@
           </template>
         </v-list-item>
 
-        <!-- 登录设备管理：查看/踢出其它设备（账号安全） -->
         <v-list-item @click="openSessions">
           <v-list-item-title>{{ t('settings.sessions') }}</v-list-item-title>
           <template #append><v-icon icon="mdi-chevron-right" /></template>
@@ -49,7 +46,6 @@
         </v-list-item>
       </v-list>
 
-      <!-- 通用 -->
       <v-list bg-color="surface" class="wx-settings-group mt-2">
         <v-list-item @click="router.push({ name: 'blocked' })">
           <v-list-item-title>{{ t('settings.blocked') }}</v-list-item-title>
@@ -60,14 +56,13 @@
           </template>
         </v-list-item>
 
-        <!-- 界面语言：自动 / 简体中文 / English（写 localStorage wx_lang，全站响应式切换） -->
         <v-list-item>
           <v-list-item-title>{{ t('settings.lang') }}</v-list-item-title>
           <template #append>
             <v-menu :close-on-content-click="false" location="end">
               <template #activator="{ props }">
                 <v-btn v-bind="props" class="wx-lang-btn" density="comfortable" size="small" variant="tonal">
-                  <span class="text-body-2">{{ langValue === 'auto' ? t('settings.lang.auto') : langValue === 'zh' ? t('settings.lang.zh') : t('settings.lang.en') }}</span>
+                  <span class="text-body-2">{{ langButtonLabel }}</span>
                 </v-btn>
               </template>
               <v-card width="180">
@@ -77,7 +72,7 @@
                     :key="opt.value"
                     :active="langValue === opt.value"
                     :active-color="'primary'"
-                    @click="langStore.setLang(opt.value as 'auto' | 'zh' | 'en')"
+                    @click="langStore.setLang(opt.value as 'auto' | 'zh' | 'zhHant' | 'en')"
                   >
                     <v-list-item-title>{{ opt.label }}</v-list-item-title>
                   </v-list-item>
@@ -87,18 +82,21 @@
           </template>
         </v-list-item>
 
-        <v-list-item @click="notifyDialog = true">
+        <v-list-item @click="openNotifyDialog">
           <v-list-item-title>{{ t('settings.notify') }}</v-list-item-title>
           <template #append><v-icon icon="mdi-chevron-right" /></template>
         </v-list-item>
 
-        <!-- 个性化设置：主题配色 / 深色模式 / 字体大小 / 组件半透明度 / 特效 / 背景图 全部移入子页 -->
+        <v-list-item @click="openPermDialog">
+          <v-list-item-title>{{ t('settings.permissions') }}</v-list-item-title>
+          <template #append><v-icon icon="mdi-shield-key-outline" /><v-icon icon="mdi-chevron-right" /></template>
+        </v-list-item>
+
         <v-list-item @click="router.push({ name: 'personalize' })">
           <v-list-item-title>{{ t('settings.personalize') }}</v-list-item-title>
           <template #append><v-icon icon="mdi-palette-swatch" /><v-icon icon="mdi-chevron-right" /></template>
         </v-list-item>
 
-        <!-- 问题反馈：提交后 C# 后端可见并可复制（带客户端快照，开发者模式解锁时附带最近日志） -->
         <v-list-item @click="openFeedback">
           <v-list-item-title>{{ t('settings.feedback') }}</v-list-item-title>
           <template #append><v-icon icon="mdi-message-text-outline" /><v-icon icon="mdi-chevron-right" /></template>
@@ -113,7 +111,6 @@
           </template>
         </v-list-item>
 
-        <!-- 检查更新：与服务端 version.json 比对，有新版由全局弹窗询问「更新/忽略」 -->
         <v-list-item @click="onCheckUpdate">
           <v-list-item-title>{{ t('settings.update') }}</v-list-item-title>
 
@@ -125,7 +122,6 @@
         </v-list-item>
       </v-list>
 
-      <!-- 关于 -->
       <v-list bg-color="surface" class="wx-settings-group mt-2">
         <v-list-item @click="openAbout">
           <v-list-item-title>{{ t('settings.about') }}</v-list-item-title>
@@ -137,7 +133,6 @@
         </v-list-item>
       </v-list>
 
-      <!-- 开发者模式（连点 设置 标题 5 次解锁后才显示） -->
       <template v-if="devUnlocked">
         <v-list bg-color="surface" class="wx-settings-group mt-2">
           <v-list-item @click="openDevLogs">
@@ -150,7 +145,6 @@
         </v-list>
       </template>
 
-      <!-- 退出 -->
       <v-list bg-color="surface" class="wx-settings-group mt-2">
         <v-list-item @click="logoutDialog = true">
           <div class="text-body-large text-center" style="width: 100%; color: #fa5151">{{ t('settings.logout') }}</div>
@@ -158,7 +152,6 @@
       </v-list>
     </div>
 
-    <!-- 修改密码 -->
     <v-dialog v-model="pwdDialog" max-width="360">
       <v-card>
         <v-card-title>{{ t('settings.pwd.title') }}</v-card-title>
@@ -168,7 +161,6 @@
           <v-text-field v-model="newPwd" autocomplete="new-password" :label="t('settings.pwd.new')" type="password" />
           <v-text-field v-model="newPwd2" autocomplete="new-password" :label="t('settings.pwd.confirm')" type="password" />
 
-          <!-- 人机验证：旧密码不能无限次试（被盗 token 会变成离线爆破钥匙） -->
           <div v-if="pwdCaptchaRequired" class="d-flex align-center gap-2 mt-2">
             <v-text-field
               v-model="pwdCaptchaInput"
@@ -197,12 +189,10 @@
       </v-card>
     </v-dialog>
 
-    <!-- 人机验证 ②：滑块拼图，通过后拿到一次性 passToken 再提交改密 -->
     <slider-captcha ref="pwdSliderRef" @success="onPwdSliderPass" />
-    <!-- 改大面号的人机验证（服务端强制，独立于改密的那一个） -->
+
     <slider-captcha ref="wxidSliderRef" @success="onWxidSliderPass" />
 
-    <!-- 修改大面号（6-20 位、小写字母开头；冷却期由服务端 400 + nextAllowedAt 控制） -->
     <v-dialog v-model="wxidDialog" max-width="360">
       <v-card>
         <v-card-title>{{ t('account.wxid.change') }}</v-card-title>
@@ -219,18 +209,19 @@
             :label="t('account.wxid')"
             :placeholder="t('account.wxid.ph')"
           />
-          <div v-if="wxidCooldownAt" class="text-body-small text-error mt-1">{{ t('account.wxid.cooldown', { date: wxidCooldownAt }) }}</div>
+          <div v-if="wxidError || wxidCooldownAt" class="text-body-small text-error mt-1">
+            {{ wxidCooldownAt ? t('account.wxid.cooldown', { date: wxidCooldownAt }) : wxidError }}
+          </div>
         </v-card-text>
 
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="wxidDialog = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" :disabled="!wxidValid || newWxId === (auth.user?.wxId ?? '')" :loading="wxidLoading" @click="changeWxId()">{{ t('account.wxid.modify') }}</v-btn>
+          <v-btn color="primary" :disabled="!wxidValid || newWxId === (auth.user?.wxId ?? '') || wxidReplaying" :loading="wxidLoading || wxidReplaying" @click="changeWxId()">{{ t('account.wxid.modify') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <!-- 绑定 / 换绑邮箱（验证码走 /auth/email-code；开启图形验证码时需先填验证码） -->
     <v-dialog v-model="emailDialog" max-width="380">
       <v-card>
         <v-card-title>{{ t('account.email.bind') }}</v-card-title>
@@ -263,7 +254,6 @@
             >{{ emailCodeLeft > 0 ? t('account.email.code.resend', { n: emailCodeLeft }) : t('account.email.code.send') }}</v-btn>
           </div>
 
-          <!-- 开启图形验证码时：发验证码前需先填图形验证码 -->
           <div v-if="settingsCaptchaRequired" class="d-flex align-center gap-2 mt-2">
             <v-text-field
               v-model="settingsCaptchaInput"
@@ -279,8 +269,6 @@
             </div>
           </div>
 
-          <!-- 盗号防线：绑定/换绑需账号密码二次验证（仅凭邮箱验证码时，
-               一个泄露的 access token 就能把别人邮箱绑到自己账号） -->
           <v-text-field
             v-model="bindPassword"
             class="mt-2"
@@ -305,7 +293,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 通知 -->
     <v-dialog v-model="notifyDialog" max-width="360">
       <v-card>
         <v-card-title>{{ t('settings.notify') }}</v-card-title>
@@ -335,17 +322,53 @@
             hide-details
             :label="t('settings.notify.vibrate')"
           />
+
+          <div class="text-caption text-medium-emphasis mt-2">
+            {{ t('settings.notify.perm', { s: permStateLabel(permStates.notifications) }) }}
+          </div>
         </v-card-text>
 
         <v-card-actions>
+          <v-btn size="small" variant="text" @click="openPermDialog">{{ t('settings.perm.manage') }}</v-btn>
           <v-spacer />
           <v-btn color="primary" variant="text" @click="saveNotify">{{ t('common.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <!-- 隐私 -->
-        <!-- 登录设备管理：列出所有设备（永久记录），可踢出单个/其它全部 -->
+    <v-dialog v-model="permDialog" max-width="440">
+      <v-card>
+        <v-card-title>{{ t('settings.permissions') }}</v-card-title>
+
+        <v-card-text>
+          <div class="text-body-small text-medium-emphasis mb-3">{{ t('settings.perm.hint') }}</div>
+
+          <v-list class="pa-0" density="compact">
+            <v-list-item v-for="row in permRows" :key="row.key" class="px-1">
+              <template #prepend><v-icon :icon="row.icon" /></template>
+              <v-list-item-title>{{ row.label }}</v-list-item-title>
+              <v-list-item-subtitle>{{ row.desc }} · {{ permStateLabel(permStates[row.key]) }}</v-list-item-subtitle>
+              <template #append>
+                <v-btn
+                  color="primary"
+                  :disabled="!!permBusy || permStates[row.key] === 'granted' || permStates[row.key] === 'unsupported' || permStates[row.key] === 'insecure'"
+                  :loading="permBusy === row.key"
+                  size="small"
+                  variant="tonal"
+                  @click="requestPerm(row.key)"
+                >{{ permStates[row.key] === 'denied' ? t('settings.perm.recheck') : t('settings.perm.request') }}</v-btn>
+              </template>
+            </v-list-item>
+          </v-list>
+        </v-card-text>
+
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="permDialog = false">{{ t('common.close') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <v-dialog v-model="sessionsOpen" max-width="420">
       <v-card class="pa-2">
         <div class="d-flex align-center pa-2">
@@ -416,7 +439,6 @@
             :label="t('settings.privacy.signatureVisible')"
           />
 
-          <!-- 新增隐私开关：手机号 / 大面号 是否可被搜索（走 privacy 字典随保存提交） -->
           <v-switch
             v-model="privacy.searchByPhone"
             color="primary"
@@ -441,7 +463,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 清除缓存（勾选制：聊天记录 / 图片视频语音 / 其它本地数据） -->
     <v-dialog v-model="cacheDialog" max-width="380">
       <v-card>
         <v-card-title>{{ t('settings.cache') }}</v-card-title>
@@ -482,10 +503,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 关于：抽到 components/AboutDialog.vue（登录页版本号点击复用同一份） -->
-    <about-dialog v-model="aboutDialog" />
-
-    <!-- 退出确认 -->
     <v-dialog v-model="logoutDialog" max-width="300">
       <v-card>
         <v-card-title class="text-body-large">{{ t('settings.logout.confirm') }}</v-card-title>
@@ -498,7 +515,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 问题反馈（提交后 C# 后端可见；开发者模式解锁时自动附带最近日志快照） -->
     <v-dialog v-model="feedbackDialog" max-width="440">
       <v-card>
         <v-card-title>{{ t('settings.feedback') }}</v-card-title>
@@ -529,7 +545,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 开发者模式 · 全部客户端日志（连点标题「设置」5 次解锁） -->
     <v-dialog v-model="devLogDialog" max-width="720" persistent>
       <v-card class="devlog-card">
         <v-card-title class="d-flex align-center">
@@ -567,6 +582,7 @@
   import { api } from '@/lib/api'
   import { confirm } from '@/lib/confirm'
   import { t } from '@/lib/i18n'
+  import { copyText } from '@/lib/clipboard'
   import {
     buffer_,
     clientSnapshot,
@@ -579,12 +595,21 @@
   import { isPageMode } from '@/lib/device'
   import { clearMediaCache, mediaCacheCount } from '@/lib/files'
   import { idbEstimateBytes } from '@/lib/idb'
+  import {
+    MediaPermissionError,
+    queryPermissionState,
+    requestCameraStream,
+    requestMicrophoneStream,
+    requestNotificationPermission,
+    translateMediaError,
+    type PermissionKind,
+    type PermissionState,
+  } from '@/lib/permissions'
   import { stopRealtime } from '@/lib/realtime'
   import { checkForUpdate, formatBuild, RUNNING_VERSION, updateState } from '@/lib/updater'
   import { APP_VERSION } from '@/lib/version'
   import SliderCaptcha from '@/components/SliderCaptcha.vue'
-  import AboutDialog from '@/components/AboutDialog.vue'
-  import { useAuthStore } from '@/stores/auth'
+    import { useAuthStore } from '@/stores/auth'
   import { useContactsStore } from '@/stores/contacts'
   import { useLanguageStore } from '@/stores/language'
   import { clearConversationCache, conversationCacheSize } from '@/stores/conversations'
@@ -596,13 +621,21 @@
 
   const isMobile = isPageMode
 
-  /* ---------- 界面语言切换（设置→通用：自动 / 中文 / English，与登录页同一份 wx_lang） ---------- */
   const langOptions = computed(() => [
     { value: 'auto', label: t('settings.lang.auto') },
     { value: 'zh', label: t('settings.lang.zh') },
+    { value: 'zhHant', label: t('settings.lang.zhHant') },
     { value: 'en', label: t('settings.lang.en') },
   ])
   const langValue = computed(() => langStore.mode)
+  const langButtonLabel = computed(() => {
+    switch (langValue.value) {
+      case 'auto': return t('settings.lang.auto')
+      case 'zh': return t('settings.lang.zh')
+      case 'zhHant': return t('settings.lang.zhHant')
+      default: return t('settings.lang.en')
+    }
+  })
   const snack = ref(false)
   const snackMsg = ref('')
 
@@ -615,7 +648,8 @@
     router.push({ name: 'me' })
   }
 
-  /* ---------- 修改密码 ---------- */
+  function sleep (ms: number) { return new Promise<void>(r => setTimeout(r, ms)) }
+
   const pwdDialog = ref(false)
   const oldPwd = ref('')
   const newPwd = ref('')
@@ -623,19 +657,14 @@
   const pwdLoading = ref(false)
   const pwdValid = computed(() => oldPwd.value.length > 0 && newPwd.value.length >= 8 && newPwd.value === newPwd2.value)
 
-  /*
-   * 改密码也要过人机验证。
-   * 旧密码可以无限次试 = 一个被盗 token 就能离线爆破出账号密码；
-   * 这里与登录同标准：图形验证码 + 滑块 pass token，由服务端 policy 决定是否启用。
-   */
-  const pwdCaptchaRequired = ref(false)
-  const pwdSliderRequired = ref(false)
+  const pwdCaptchaRequired = ref(true)
+  const pwdSliderRequired = ref(true)
   const pwdCaptchaId = ref('')
   const pwdCaptchaImage = ref('')
   const pwdCaptchaInput = ref('')
   const pwdPassToken = ref('')
   const pwdSliderRef = ref<{ open: () => void } | null>(null)
-  /** 改大面号的滑块句柄（与改密分开，避免共用 ref 时互相覆盖） */
+
   const wxidSliderRef = ref<{ open: () => void } | null>(null)
   async function refreshPwdCaptcha () {
     try {
@@ -643,21 +672,21 @@
       pwdCaptchaId.value = res.data.captchaId
       pwdCaptchaImage.value = res.data.image
       pwdCaptchaInput.value = ''
-    } catch { /* 拿不到就让服务端判定 */ }
+    } catch {  }
   }
 
   async function openPwdDialog () {
     pwdDialog.value = true
     pwdPassToken.value = ''
     try {
-      const res = await api.get('/auth/policy')
-      pwdCaptchaRequired.value = res.data.captcha !== false
-      pwdSliderRequired.value = res.data.slider !== false
-    } catch { /* 取不到 policy 时按后端默认（开启）处理 */ }
-    if (pwdCaptchaRequired.value) await refreshPwdCaptcha()
+      await api.get('/auth/policy')
+    } catch {  }
+    // 人机验证为服务端强制项：前端固定要求，不因策略字段降级
+    pwdCaptchaRequired.value = true
+    pwdSliderRequired.value = true
+    await refreshPwdCaptcha()
   }
 
-  /** 点「提交」：先过图形验证码 → 再弹滑块 → 最后才真正发请求。 */
   function changePassword () {
     if (pwdCaptchaRequired.value && !pwdCaptchaInput.value.trim()) {
       toast(t('login.captcha.ph'))
@@ -671,11 +700,17 @@
   }
 
   function onPwdSliderPass (token: string) {
+    if (pwdLoading.value) return   // 防重入：滑块二次通过不双发
     pwdPassToken.value = token
-    void submitPassword()
+    void (async () => {
+
+      await sleep(1500)
+      await submitPassword()
+    })()
   }
 
   async function submitPassword () {
+    if (pwdLoading.value) return
     pwdLoading.value = true
     try {
       await api.post('/account/password', {
@@ -691,28 +726,123 @@
       stopRealtime()
       router.push({ name: 'login' })
     } catch (error: any) {
+      const needCaptcha = !!error?.response?.data?.needCaptcha
+      const needSlider = !!error?.response?.data?.needSlider
       toast(error?.response?.data?.error ?? t('settings.pwd.fail'))
       // 验证码/滑块都是一次性的：失败后必须换一张、重置 token
       pwdPassToken.value = ''
       if (pwdCaptchaRequired.value) await refreshPwdCaptcha()
+
+      if (needCaptcha || needSlider) pwdSliderRef.value?.open()
     } finally {
       pwdLoading.value = false
     }
   }
 
-  /* ---------- 通知 ---------- */
   const notifyDialog = ref(false)
   const notify = reactive({ sound: true, desktop: false, vibrate: true })
 
-  function onDesktopToggle (v: boolean | null) {
-    if (v && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-      Notification.requestPermission().then(p => {
-        notify.desktop = p === 'granted'
-      })
-    } else if (v && typeof Notification !== 'undefined' && Notification.permission === 'denied') {
-      notify.desktop = false
-      toast(t('settings.notify.deny'))
+  const permDialog = ref(false)
+  const permBusy = ref<PermissionKind | ''>('')
+  const permStates = reactive<Record<PermissionKind, PermissionState>>({
+    microphone: 'prompt',
+    camera: 'prompt',
+    notifications: 'prompt',
+  })
+  const permRows = computed(() => [
+    { key: 'microphone' as const, icon: 'mdi-microphone', label: t('settings.perm.mic'), desc: t('settings.perm.mic.desc') },
+    { key: 'camera' as const, icon: 'mdi-camera', label: t('settings.perm.cam'), desc: t('settings.perm.cam.desc') },
+    { key: 'notifications' as const, icon: 'mdi-bell-ring', label: t('settings.perm.notify'), desc: t('settings.perm.notify.desc') },
+  ])
+
+  function permStateLabel (state: PermissionState): string {
+    switch (state) {
+      case 'granted': return t('settings.perm.granted')
+      case 'denied': return t('settings.perm.denied')
+      case 'unsupported': return t('settings.perm.unsupported')
+      case 'insecure': return t('settings.perm.insecure')
+      default: return t('settings.perm.prompt')
     }
+  }
+
+  async function refreshPermStates (): Promise<void> {
+    await Promise.all((Object.keys(permStates) as PermissionKind[]).map(async k => {
+      permStates[k] = await queryPermissionState(k)
+    }))
+  }
+
+  function openPermDialog (): void {
+    permDialog.value = true
+    void refreshPermStates()
+  }
+
+  function openNotifyDialog (): void {
+    notifyDialog.value = true
+    void refreshPermStates().then(() => {
+      // 浏览器里权限被重置/撤销后，界面开关不能还显示为已开启
+      if (permStates.notifications !== 'granted') notify.desktop = false
+    })
+  }
+
+  async function onDesktopToggle (v: boolean | null) {
+    if (!v) return
+    const state = await requestNotificationPermission()
+    permStates.notifications = state
+    if (state === 'granted') {
+      notify.desktop = true
+      toast(t('settings.perm.grantedToast'))
+    } else {
+      notify.desktop = false
+      if (state === 'denied') toast(t('settings.notify.deny'))
+      else if (state === 'unsupported') toast(t('settings.notify.unsupported'))
+      else if (state === 'insecure') toast(t('settings.notify.insecure'))
+    }
+  }
+
+  async function requestPerm (kind: PermissionKind): Promise<void> {
+    if (permBusy.value) return
+    permBusy.value = kind
+    try {
+      if (kind === 'notifications') {
+        const state = await requestNotificationPermission()
+        permStates.notifications = state
+        if (state === 'granted') {
+          notify.desktop = true
+          toast(t('settings.perm.grantedToast'))
+        } else if (state === 'denied') {
+          notify.desktop = false
+          toast(t('settings.perm.deniedToast'))
+        } else if (state === 'unsupported') {
+          toast(t('settings.notify.unsupported'))
+        } else if (state === 'insecure') {
+          toast(t('settings.notify.insecure'))
+        }
+        return
+      }
+
+      try {
+        const stream = kind === 'microphone' ? await requestMicrophoneStream() : await requestCameraStream()
+        for (const track of stream.getTracks()) track.stop()
+        permStates[kind] = 'granted'
+        toast(t('settings.perm.grantedToast'))
+      } catch (err) {
+        if (err instanceof MediaPermissionError) {
+          if (err.code === 'denied') permStates[kind] = 'denied'
+          else if (err.code === 'insecure') permStates[kind] = 'insecure'
+          else if (err.code === 'unsupported') permStates[kind] = 'unsupported'
+          else permStates[kind] = await queryPermissionState(kind)
+          toast(translateMediaError(err.code, kind === 'microphone' ? 'mic' : 'cam'))
+        } else {
+          toast(kind === 'microphone' ? t('input.mic.deny') : t('scan.cam.fail'))
+        }
+      }
+    } finally {
+      permBusy.value = ''
+    }
+  }
+
+  function onPermWindowFocus (): void {
+    if (permDialog.value || notifyDialog.value) void refreshPermStates()
   }
 
   function saveNotify () {
@@ -721,7 +851,6 @@
     toast(t('settings.notify.saved'))
   }
 
-  /* ---------- 隐私（存服务端） ---------- */
   const privacyDialog = ref(false)
   const privacy = reactive<Record<string, boolean>>({ searchable: true, strangerMoments: true, signatureVisible: true, searchByPhone: true, searchByWxId: true })
   const privacyLoading = ref(false)
@@ -740,22 +869,26 @@
     }
   }
 
-  /* ---------- 大面号（PUT /users/me/wxid；格式 6-20 位、小写字母开头，服务端有修改冷却期） ---------- */
   const wxidDialog = ref(false)
   const newWxId = ref('')
   const wxidLoading = ref(false)
-  /** 冷却期提示时间（yyyy-MM-dd），服务端 400 nextAllowedAt 时填入 */
+
   const wxidCooldownAt = ref('')
-  /** 大面号格式：6-20 位、小写字母开头、可含数字/下划线/连字符 */
+
+  const wxidError = ref('')
+
+  const wxidReplaying = ref(false)
+
   const wxidValid = computed(() => /^[a-z][a-z0-9_-]{5,19}$/.test(newWxId.value))
 
   function openWxidDialog () {
     newWxId.value = auth.user?.wxId ?? ''
     wxidCooldownAt.value = ''
+    wxidError.value = ''
+    wxidLoading.value = false
     wxidDialog.value = true
   }
 
-  /** ISO → yyyy-MM-dd（冷却提示只展示日期）。 */
   function fmtDate (iso: string): string {
     const d = new Date(iso)
     if (Number.isNaN(d.getTime())) return iso
@@ -766,38 +899,48 @@
   async function changeWxId (passToken?: string) {
     if (!wxidValid.value || wxidLoading.value) return
     wxidLoading.value = true
+    wxidError.value = ''
+    wxidCooldownAt.value = ''
     try {
       const res = await api.put('/users/me/wxid', { wxId: newWxId.value.trim(), passToken })
       auth.user = res.data
       toast(t('account.wxid.ok'))
       wxidDialog.value = false
     } catch (error: any) {
-      // 服务端要求人机验证：关掉对话框、弹滑块，通过后带着 passToken 再来一次。
-      // 这里不是「前端做验证」——服务端不认没有 passToken 的请求，删掉这段也绕不过。
+
       if (error?.response?.data?.needCaptcha) {
-        wxidDialog.value = false
         wxidSliderRef.value?.open()
         return
       }
-      // 冷却期内：服务端 400 带 nextAllowedAt（ISO），提示到某日期后才能再改
+
       const next = error?.response?.data?.nextAllowedAt
       if (next) {
         wxidCooldownAt.value = fmtDate(next)
         toast(t('account.wxid.cooldown', { date: wxidCooldownAt.value }))
       } else {
-        toast(error?.response?.data?.error ?? t('common.save.fail'))
+        wxidError.value = error?.response?.data?.error ?? t('common.save.fail')
+        toast(wxidError.value)
       }
     } finally {
       wxidLoading.value = false
     }
   }
 
-  /** 改号滑块通过 → 用一次性 passToken 重放改号请求。 */
   function onWxidSliderPass (token: string) {
-    void changeWxId(token)
+    if (wxidLoading.value || wxidReplaying.value) return
+    if (!wxidValid.value) return
+    wxidReplaying.value = true
+    wxidError.value = ''
+    void (async () => {
+      try {
+        await sleep(1500)
+        await changeWxId(token)
+      } finally {
+        wxidReplaying.value = false
+      }
+    })()
   }
 
-  /* ---------- 绑定 / 换绑邮箱（PUT /users/me/email；验证码走 /auth/email-code，60s 节流） ---------- */
   const emailDialog = ref(false)
   const bindEmail = ref('')
   const bindCode = ref('')
@@ -808,9 +951,8 @@
   let emailCodeTimer: ReturnType<typeof setInterval> | null = null
   const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bindEmail.value.trim()))
 
-  /* 设置页自己的图形验证码状态（发邮箱验证码用，与登录页互不影响） */
   const settingsPolicyLoaded = ref(false)
-  const settingsCaptchaRequired = ref(false)
+  const settingsCaptchaRequired = ref(true)
   const settingsCaptchaId = ref('')
   const settingsCaptchaImage = ref('')
   const settingsCaptchaInput = ref('')
@@ -821,7 +963,7 @@
       settingsCaptchaId.value = res.data.captchaId
       settingsCaptchaImage.value = res.data.image
       settingsCaptchaInput.value = ''
-    } catch { /* 拿不到就让用户重试（点验证码框刷新） */ }
+    } catch {  }
   }
 
   async function openEmailDialog () {
@@ -829,18 +971,18 @@
     bindCode.value = ''
     settingsCaptchaInput.value = ''
     emailDialog.value = true
-    // 只拉一次 policy 决定发验证码是否要带图形验证码
+
     if (!settingsPolicyLoaded.value) {
       try {
-        const res = await api.get('/auth/policy')
-        settingsCaptchaRequired.value = res.data.captcha !== false
+        await api.get('/auth/policy')
+
+        settingsCaptchaRequired.value = true
         settingsPolicyLoaded.value = true
-      } catch { /* 拿不到就按默认不弹，服务端会兜底校验 */ }
+      } catch {  }
     }
     if (settingsCaptchaRequired.value) await refreshSettingsCaptcha()
   }
 
-  /* ---------------- 登录设备管理 ---------------- */
   interface DeviceSession { id: string, device: string, lastIp: string, lastSeen: string, createdAt: string, current: boolean }
   const sessionsOpen = ref(false)
   const sessions = ref<DeviceSession[]>([])
@@ -854,7 +996,6 @@
     }
   }
 
-  /** UA → 可读设备名（手机/桌面 + 浏览器内核） */
   function sessionLabel (ua: string): string {
     const s = ua || ''
     const os = /Android/i.test(s) ? t('settings.sessions.os.android')
@@ -925,7 +1066,7 @@
       })
       toast(t('account.email.code.sent'))
       startEmailCodeCountdown()
-      // 图形验证码已被服务端消费，刷新一张备用
+
       if (settingsCaptchaRequired.value) await refreshSettingsCaptcha()
     } catch (error: any) {
       toast(error?.response?.data?.error ?? t('account.email.code.fail'))
@@ -959,18 +1100,16 @@
     }
   }
 
-  /* ---------- 清除缓存（勾选制） ---------- */
   const cacheSize = ref(t('common.loading'))
   const cacheDialog = ref(false)
   const cacheClearing = ref(false)
   const cacheOpts = reactive({ chat: true, media: true, local: false })
   const anyCacheChecked = computed(() => cacheOpts.chat || cacheOpts.media || cacheOpts.local)
 
-  /** 保留的 localStorage 键（登录态 / 设置类，勾选「其它本地数据」才清）。 */
   const KEEP_KEYS = new Set(['wx_access_token', 'wx_refresh_token', 'wx_browser_confirmed'])
 
   function localCacheBytes (): { size: number, keys: string[] } {
-    // 未勾选「其它本地数据」时，keep 集合 = 除 token 外全部保留（token 属登录态，绝不清）
+
     let size = 0
     const keys: string[] = []
     for (let i = 0; i < localStorage.length; i++) {
@@ -1012,16 +1151,13 @@
       }
       if (cacheOpts.media) {
         await clearMediaCache()
-        // ★ Cache Storage（Service Worker 预缓存的 JS/CSS/图标，通常就是清不掉的几 MB）
-        //   也要一起清：navigator.storage.estimate() 统计的是整个 origin 占用，
-        //   之前只清 IndexedDB，用户清完仍看到「还有 5.5MB 清不掉」。
-        //   删掉后下次打开会从网络重新拉资源（功能不受影响，只是首屏稍慢）。
+
         try {
           if (typeof caches !== 'undefined') {
             const keys = await caches.keys()
             await Promise.all(keys.map(k => caches.delete(k)))
           }
-        } catch { /* 隐私模式 / 不支持 Cache API 时忽略 */ }
+        } catch {  }
       }
       if (cacheOpts.local) {
         const { keys } = localCacheBytes()
@@ -1037,11 +1173,10 @@
     }
   }
 
-  /* ---------- 更新 App（统一走 lib/updater：检测 → 全局弹窗「立即更新/稍后/忽略」） ---------- */
   const checkingUpdate = ref(false)
-  /** 产品语义版本号（「关于」/设置行展示，发版只改 lib/version.ts） */
+
   const appVersion = APP_VERSION
-  /** 有可用更新：列表行亮「更新」标记（真正交互在全局弹窗） */
+
   const updateAvailable = computed(() => updateState.value.available)
 
   async function onCheckUpdate () {
@@ -1049,7 +1184,7 @@
     checkingUpdate.value = true
     try {
       const has = await checkForUpdate(true)
-      if (has) return // 有新版：全局 UpdateNotice 弹窗自动出现
+      if (has) return
       const latest = updateState.value.latest
       toast(latest && latest !== RUNNING_VERSION
         ? t('settings.update.ignoredTip')
@@ -1059,16 +1194,11 @@
     }
   }
 
-  /** 打开「关于」时顺手刷新版本元数据（不弹更新窗，避免打断） */
   function openAbout () {
-    aboutDialog.value = true
     void checkForUpdate(false)
+    router.push({ name: 'about' })
   }
 
-  /* ---------- 关于 ---------- */
-  const aboutDialog = ref(false)
-
-  /* ---------- 退出登录 ---------- */
   const logoutDialog = ref(false)
   const logoutLoading = ref(false)
 
@@ -1080,23 +1210,24 @@
     router.push({ name: 'login' })
   }
 
-  /* ---------- 被拉黑的用户：数量徽标（详情在子页面 /blocked，恢复/删除逻辑也在那） ---------- */
   const blockedCount = ref(0)
 
   async function loadBlockedCount () {
     try {
       const list = await contacts.loadBlocked()
       blockedCount.value = list.length
-    } catch { /* 忽略：徽标保持 0 */ }
+    } catch {  }
   }
 
   onMounted(() => {
+    window.addEventListener('focus', onPermWindowFocus)
+    void refreshPermStates()
     void refreshCacheSize()
     void loadBlockedCount()
     try {
       const saved = JSON.parse(localStorage.getItem('wx_notify') ?? 'null')
       if (saved) Object.assign(notify, saved)
-    } catch { /* 忽略坏数据 */ }
+    } catch {  }
     const p = auth.user?.privacy
     if (p) for (const k of Object.keys(privacy)) {
       if (typeof p[k] === 'boolean') privacy[k] = p[k]
@@ -1108,28 +1239,26 @@
       if (typeof p[k] === 'boolean') privacy[k] = p[k]
     }
   })
- /* ---------- 问题反馈（提交后端 /api/feedback，附客户端快照；开发者模式解锁时附带最近日志） ---------- */
+
   const LOG_ATTACH = 80
   const feedbackDialog = ref(false)
   const feedbackText = ref('')
   const feedbackSending = ref(false)
 
-  /** 连点「设置」标题解锁开发者模式：5 次解锁（sessionStorage 记住，刷新不丢）。 */
   const devUnlocked = ref(false)
   let devClicks = 0
   let devClickTimer: ReturnType<typeof setTimeout> | null = null
 
   onMounted(() => {
     devUnlocked.value = sessionStorage.getItem('wx_dev_mode') === '1'
-    // 初始化日志徽标条数（后续实时刷新在打开面板时处理）
+
     refreshDevLogs()
   })
 
   function onTitleClick () {
     devClicks++
     if (devClickTimer) clearTimeout(devClickTimer)
-    // 2.5s 窗口：桌面鼠标连点没问题，手机/iPad 手指点按节奏慢（还有双击缩放干扰），
-    // 旧的 1.2s 基本点不出来
+
     devClickTimer = setTimeout(() => { devClicks = 0 }, 2500)
     if (devClicks >= 5) {
       devClicks = 0
@@ -1164,10 +1293,9 @@
     }
   }
 
-  /* ---------- 开发者模式 · 全部客户端日志（实时订阅 + 刷新/清空/复制/下载） ---------- */
   const devLogDialog = ref(false)
   const devLogLines = ref<LogEntry[]>([])
-  /** 徽标条数：跟随日志面板当前缓冲条数 */
+
   const logCount = computed(() => devLogLines.value.length)
   const devLogLive = ref(true)
   let devLogUnsub: (() => void) | null = null
@@ -1184,12 +1312,8 @@
   }
 
   async function copyDevLogs () {
-    try {
-      await navigator.clipboard.writeText(devLogText.value || t('settings.devlogs.empty'))
-      toast(t('common.copied'))
-    } catch {
-      toast(t('common.copy.fail'))
-    }
+    const ok = await copyText(devLogText.value || t('settings.devlogs.empty'))
+    toast(ok ? t('common.copied') : t('common.copy.fail'))
   }
 
   function downloadDevLogs () {
@@ -1215,12 +1339,12 @@
   })
 
   onBeforeUnmount(() => {
+    window.removeEventListener('focus', onPermWindowFocus)
     if (devLogUnsub) { devLogUnsub(); devLogUnsub = null }
     if (devClickTimer) clearTimeout(devClickTimer)
-    // 清掉邮箱绑定「获取验证码」60s 倒计时
+
     if (emailCodeTimer) { clearInterval(emailCodeTimer); emailCodeTimer = null }
   })
-
 </script>
 
 <style scoped>
@@ -1228,7 +1352,6 @@
   border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
 }
 
-/* 设置页：灰底 + 白色分组卡片 */
 .wx-settings-bg {
   background: #ededed;
 }
@@ -1266,11 +1389,9 @@
   transform: scale(1.12);
 }
 
-/* 问题反馈：多行输入 */
 .feedback-ta :deep(.v-field__field) { min-height: 110px; }
 .feedback-ta :deep(textarea) { line-height: 1.5; }
 
-/* 开发者模式 · 客户端日志查看器（等宽、可滚动、不撑爆弹窗） */
 .devlog-viewer {
   margin: 0;
   padding: 10px;
@@ -1288,13 +1409,10 @@
 .v-theme--dark .devlog-viewer { background: #000; }
 .devlog-live { margin: 0 !important; }
 
-/* 大面号 / 邮箱行：右侧当前值过长时截断 */
 .wx-wxid-text { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 绑定邮箱「获取验证码」按钮：不被输入框挤压 */
 .wx-code-btn { flex: 0 0 auto; }
 
-/* 绑定邮箱对话框：图形验证码框（与登录页 .wx-captcha 同款样式） */
 .wx-settings-captcha {
   flex: 0 0 auto;
   width: 110px;
@@ -1314,9 +1432,6 @@
 }
 .wx-settings-captcha img { width: 100%; height: 100%; object-fit: contain; }
 
-/* ★ 界面语言按钮：tonal 默认底色 = currentColor 低透明度铺底，在 surface 列表上几乎不可见
-   （.text-surface 等 vuetify 颜色工具类带 !important，故按钮上不写 color，由这里上色）。
-   类名是 .v-btn--variant-tonal（v-btn--tonal 是旧类名，v4 里不存在）。 */
 .wx-lang-btn {
   background: rgba(0, 0, 0, 0.05);
   border: 1px solid rgba(0, 0, 0, 0.12);
@@ -1330,5 +1445,4 @@ html[data-dm-mode='dark'] .wx-lang-btn {
 }
 html[data-dm-mode='dark'] .wx-lang-btn:hover { background: rgba(255, 255, 255, 0.18); }
 
-/* ---------- 关于弹窗样式已随组件移到 components/AboutDialog.vue ---------- */
 </style>

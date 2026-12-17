@@ -1,0 +1,616 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const refreshCookieName = "wx_refresh"
+
+var dummyAuthHash = HashPassword("timing-equalizer")
+
+type authLoginRequest struct {
+	Account   string
+	Password  string
+	CaptchaId string
+	Captcha   string
+	PassToken string
+}
+
+type authRegisterRequest struct {
+	Account     string
+	Password    string
+	RegisterKey string
+	CaptchaId   string
+	Captcha     string
+	PassToken   string
+	Email       string
+	EmailCode   string
+}
+
+type authEmailCodeRequest struct {
+	Email     string
+	CaptchaId string
+	Captcha   string
+}
+
+type authRefreshRequest struct {
+	RefreshToken string
+}
+
+func setRefreshCookie(w http.ResponseWriter, r *http.Request, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     refreshCookieName,
+		Value:    token,
+		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
+		SameSite: http.SameSiteStrictMode,
+		Path:     "/api/auth",
+		MaxAge:   7 * 24 * 3600,
+	})
+}
+
+func clearRefreshCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     refreshCookieName,
+		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
+		SameSite: http.SameSiteStrictMode,
+		Path:     "/api/auth",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+	})
+}
+
+func presentedRefreshToken(r *http.Request, bodyToken string) string {
+	if c, err := r.Cookie(refreshCookieName); err == nil && c.Value != "" {
+		return c.Value
+	}
+	return bodyToken
+}
+
+func authSmtpReady(sec *SecuritySettings) bool {
+	return strings.TrimSpace(sec.SmtpHost) != "" &&
+		strings.TrimSpace(sec.SmtpUser) != "" &&
+		strings.TrimSpace(sec.SmtpPass) != ""
+}
+
+func (a *App) ensureCacheKeyLocked(u *User) string {
+	if u.CacheKey != "" {
+		return u.CacheKey
+	}
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	u.CacheKey = base64.StdEncoding.EncodeToString(b)
+	a.Store.MarkDirty()
+	return u.CacheKey
+}
+
+func (a *App) issueSessionTokens(u *User, ip, ua string) (access, refresh, sid, cacheKey string) {
+	a.Store.Lock()
+	defer a.Store.Unlock()
+	sid = newGUID()
+	access, refresh = CreateTokens(u, sid)
+	a.Store.BindSession(u.Id, sid, refresh, ua, ip)
+	a.Store.RefreshTokens[HashRefreshToken(refresh)] = &RefreshToken{
+		Value:     HashRefreshToken(refresh),
+		UserId:    u.Id,
+		ExpiresAt: Time{Time: Now().Add(7 * 24 * time.Hour)},
+	}
+	cacheKey = a.ensureCacheKeyLocked(u)
+	return
+}
+
+func publicAuthUser(u *User) map[string]any {
+	return map[string]any{
+		"id":           u.Id,
+		"phone":        u.Phone,
+		"nickname":     u.Nickname,
+		"avatar":       u.Avatar,
+		"wxId":         u.WxId,
+		"wxIdCustom":   u.WxIdCustom,
+		"wxIdPrompted": u.WxIdPrompted,
+		"email":        u.Email,
+		"signature":    u.Signature,
+		"region":       u.Region,
+		"gender":       u.Gender,
+		"banned":       u.Banned,
+		"createdAt":    u.CreatedAt,
+	}
+}
+
+func (a *App) notifyAccountSecurity(userId string, payload map[string]any) {
+	defer func() { _ = recover() }()
+	conns := a.Store.ConnectionsOf(userId)
+	if len(conns) > 0 {
+		a.Hub.SendToConnections(conns, "AccountSecurity", payload)
+	}
+}
+
+func (a *App) handleLoginTheme(w http.ResponseWriter, r *http.Request) {
+	c := a.LoginBg.Get()
+	image := ""
+	if c.Mode == "image" {
+		image = "/api/auth/login-bg/" + c.Image
+	}
+	ok(w, map[string]any{
+		"mode":        c.Mode,
+		"rippleColor": c.RippleColor,
+		"color":       c.Color,
+		"image":       image,
+	})
+}
+
+func authMimeByExt(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func (a *App) handleLoginBg(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	data := a.LoginBg.Read(name)
+	if data == nil {
+		fail(w, http.StatusNotFound, "文件不存在")
+		return
+	}
+	w.Header().Set("Content-Type", authMimeByExt(name))
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+func (a *App) handleCaptcha(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	id, dataURL := a.Captcha.Generate(ip)
+	ok(w, map[string]any{"captchaId": id, "image": dataURL})
+}
+
+func (a *App) handlePolicy(w http.ResponseWriter, r *http.Request) {
+	smtpReady := authSmtpReady(a.Sec)
+	registerMode := a.Sec.RegisterMode
+	if registerMode != "email" {
+		registerMode = "direct"
+	}
+	registerOpen := strings.TrimSpace(a.Sec.RegisterKey) != ""
+	if registerMode == "email" {
+		registerOpen = smtpReady
+	}
+	// 人机验证为强制项，policy 始终返回开启，前端不能据此降级跳过
+	ok(w, map[string]any{
+		"slider":       true,
+		"captcha":      true,
+		"registerOpen": registerOpen,
+		"registerMode": registerMode,
+		"smtpReady":    smtpReady,
+	})
+}
+
+func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	var req authEmailCodeRequest
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+	if len(req.Email) > 254 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+	if a.Sec.RegisterMode != "email" {
+		fail(w, http.StatusForbidden, "邮箱验证码注册未开启")
+		return
+	}
+	if !authSmtpReady(a.Sec) {
+		fail(w, http.StatusBadRequest, "管理员尚未配置邮件服务（SMTP），请联系管理员")
+		return
+	}
+
+	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
+		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
+		return
+	}
+	if err := a.EmailCodes.Send(req.Email, ip, "register", requestLang(r)); err != "" {
+		// SMTP 故障属服务端错误：只计 IP，不把用户输入的任意串计入账号防护
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ok(w, map[string]any{"ok": true})
+}
+
+func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	ua := userAgentHeader(r)
+	var req authLoginRequest
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+	account := strings.TrimSpace(req.Account)
+	if len(account) > 128 || len(req.Password) > 128 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(req.PassToken) > 512 {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+
+	if blocked := a.Guard.Check(ip, account, a.Sec); blocked != "" {
+		fail(w, http.StatusTooManyRequests, blocked)
+		return
+	}
+
+	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "captcha-fail", "account": account, "ip": ip, "ua": ua})
+		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
+		return
+	}
+
+	pass := a.Slider.ConsumePass(req.PassToken, ip)
+	if pass != SliderPassOK {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		reason := "slider-missing"
+		msg := "请先完成滑块验证"
+		if pass == SliderPassNotReady {
+			reason = "slider-not-ready"
+			msg = "安全检测尚未完成，请稍候重试"
+		}
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": reason, "account": account, "ip": ip, "ua": ua})
+		fail(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	var user *User
+	var snapshot Time
+	var storedHash string
+	a.Store.Lock()
+	for _, u := range a.Store.Users {
+		if u.Phone == account {
+			user = u
+			break
+		}
+	}
+	if user == nil {
+		for _, u := range a.Store.Users {
+			if strings.EqualFold(u.WxId, account) {
+				user = u
+				break
+			}
+		}
+	}
+	if user != nil {
+		snapshot = user.PasswordChangedAt
+		storedHash = user.Password
+	}
+	a.Store.Unlock()
+
+	if user == nil {
+		// 假 Verify：账号不存在时也执行一次同成本哈希比较，抹平时序
+		VerifyPassword(req.Password, dummyAuthHash)
+	}
+	if user == nil || !VerifyPassword(req.Password, storedHash) {
+		a.Guard.RecordFailure(ip, account, a.Sec)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "fail", "account": account, "ip": ip, "ua": ua})
+		fail(w, http.StatusUnauthorized, "账号或密码错误，请重试")
+		return
+	}
+
+	// 封禁检查在密码验证之后：无密码者探测不到账号状态
+	if user.Banned {
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "banned", "account": account, "ip": ip})
+		fail(w, http.StatusForbidden, "该账号已被管理员停用")
+		return
+	}
+
+	var upgradedHash string
+	needsRehash := PasswordNeedsRehash(storedHash)
+	if needsRehash {
+		upgradedHash = HashPassword(req.Password)
+	}
+
+	// 改密 TOCTOU：密码验证期间用户改了密码 → 在途登录不得签发新会话
+	a.Store.Lock()
+	if !user.PasswordChangedAt.Equal(snapshot.Time) {
+		a.Store.Unlock()
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "fail-stale-password", "user": user.Id, "account": account, "ip": ip, "ua": ua})
+		fail(w, http.StatusUnauthorized, "账号或密码错误，请重试")
+		return
+	}
+	if needsRehash && PasswordNeedsRehash(user.Password) {
+		user.Password = upgradedHash
+		a.Store.MarkDirty()
+	}
+	sessions := a.Store.LoginSessions[user.Id]
+	newDevice := len(sessions) > 0
+	for _, s := range sessions {
+		if s.Device == ua {
+			newDevice = false
+			break
+		}
+	}
+	a.Store.Unlock()
+
+	a.Guard.ResetAccount(account)
+	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "ok", "user": user.Id, "account": account, "ip": ip, "ua": ua, "newDevice": newDevice})
+	if newDevice {
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": user.Id, "ip": ip, "ua": ua})
+	}
+
+	access, refresh, _, cacheKey := a.issueSessionTokens(user, ip, ua)
+	if newDevice {
+		a.notifyAccountSecurity(user.Id, map[string]any{
+			"type":   "new-device-login",
+			"device": ua,
+			"ip":     ip,
+			"time":   Now(),
+		})
+	}
+	setRefreshCookie(w, r, refresh)
+	ok(w, map[string]any{
+		"accessToken": access,
+		"expiresIn":   7200,
+		"cacheKey":    cacheKey,
+		"user":        publicAuthUser(user),
+	})
+}
+
+func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	ua := userAgentHeader(r)
+	var req authRegisterRequest
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+	account := strings.TrimSpace(req.Account)
+	if len(account) > 128 || len(req.Password) > 128 || len(req.RegisterKey) > 128 || len(req.Email) > 254 || len(req.EmailCode) > 16 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(req.PassToken) > 512 {
+		fail(w, http.StatusBadRequest, "请求参数不正确")
+		return
+	}
+
+	if blocked := a.Guard.Check(ip, account, a.Sec); blocked != "" {
+		fail(w, http.StatusTooManyRequests, blocked)
+		return
+	}
+
+	emailMode := a.Sec.RegisterMode == "email"
+	if emailMode {
+		if !authSmtpReady(a.Sec) {
+			fail(w, http.StatusForbidden, "管理员尚未配置邮件服务（SMTP），请联系管理员")
+			return
+		}
+	} else if strings.TrimSpace(a.Sec.RegisterKey) == "" {
+		fail(w, http.StatusForbidden, "注册未开放，请联系管理员获取注册密码")
+		return
+	}
+
+	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "captcha-fail", "account": account, "ip": ip, "ua": ua})
+		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
+		return
+	}
+
+	pass := a.Slider.ConsumePass(req.PassToken, ip)
+	if pass != SliderPassOK {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		reason := "slider-missing"
+		msg := "请先完成滑块验证"
+		if pass == SliderPassNotReady {
+			reason = "slider-not-ready"
+			msg = "安全检测尚未完成，请稍候重试"
+		}
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": reason, "account": account, "ip": ip, "ua": ua})
+		fail(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	if !emailMode && !a.Sec.RegisterKeyMatches(req.RegisterKey) {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "register-key-fail", "account": account, "ip": ip, "ua": ua})
+		fail(w, http.StatusForbidden, "注册密码不正确（管理员可在后台修改）")
+		return
+	}
+
+	email := ""
+	if emailMode {
+		email = strings.ToLower(strings.TrimSpace(req.Email))
+		if !validEmail(email) {
+			fail(w, http.StatusBadRequest, "请输入正确的邮箱地址")
+			return
+		}
+		if codeErr := a.EmailCodes.Verify(email, req.EmailCode); codeErr != "" {
+			fail(w, http.StatusBadRequest, codeErr)
+			return
+		}
+		account = email
+	} else if !IsAccount(account) {
+		fail(w, http.StatusBadRequest, "账号需为 11 位手机号、3-32 位字母/数字/下划线，或 2-16 位中文")
+		return
+	}
+
+	if pwErr := ValidatePassword(req.Password); pwErr != "" {
+		fail(w, http.StatusBadRequest, pwErr)
+		return
+	}
+	// Argon2id 计算放到全局锁外，避免阻塞其它请求
+	passwordHash := HashPassword(req.Password)
+
+	var user *User
+	conflict := ""
+	conflictAccount := ""
+	a.Store.Lock()
+	for _, u := range a.Store.Users {
+		if u.Phone == account {
+			conflict = "该账号已被注册"
+			break
+		}
+	}
+	if conflict == "" && email != "" {
+		for _, u := range a.Store.Users {
+			if u.Email == email {
+				conflict = "该邮箱已被绑定"
+				conflictAccount = account
+				break
+			}
+		}
+	}
+	if conflict == "" {
+		for _, u := range a.Store.Users {
+			if strings.EqualFold(u.WxId, account) {
+				conflict = "该账号已被用作大面号，请更换账号后重试"
+				break
+			}
+		}
+	}
+	if conflict != "" {
+		a.Store.Unlock()
+		a.Guard.RecordFailure(ip, conflictAccount, a.Sec)
+		fail(w, http.StatusConflict, conflict)
+		return
+	}
+	user = a.Store.RegisterUserHashed(account, passwordHash)
+	if email != "" {
+		user.Email = email
+	}
+	if emailMode {
+		user.WxId = a.Store.GenerateUniqueWxIdLocked()
+		user.WxIdCustom = false
+		user.Nickname = "用户" + user.WxId[len(user.WxId)-4:]
+	}
+	a.Store.Unlock()
+
+	a.Guard.ResetAccount(account)
+	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "register-ok", "user": user.Id, "account": account, "ip": ip, "ua": ua})
+
+	access, refresh, _, cacheKey := a.issueSessionTokens(user, ip, ua)
+	setRefreshCookie(w, r, refresh)
+	ok(w, map[string]any{
+		"accessToken": access,
+		"expiresIn":   7200,
+		"cacheKey":    cacheKey,
+		"user":        publicAuthUser(user),
+	})
+}
+
+func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	ua := userAgentHeader(r)
+	var req authRefreshRequest
+	_ = readJSON(r, &req)
+	presented := presentedRefreshToken(r, req.RefreshToken)
+	if len(presented) > 512 {
+		presented = ""
+	}
+
+	var refresh, sid, cacheKey, access string
+	errMsg := ""
+
+	a.Store.Lock()
+	now := Now()
+	for k, rt := range a.Store.RefreshTokens {
+		if rt.ExpiresAt.Before(now.Time) {
+			delete(a.Store.RefreshTokens, k)
+		}
+	}
+
+	switch {
+	case presented == "":
+		errMsg = "refresh token 无效"
+	default:
+		if rt, exists := a.Store.RefreshTokens[HashRefreshToken(presented)]; !exists || rt.ExpiresAt.Before(now.Time) {
+			errMsg = "refresh token 无效"
+		} else if u, ok := a.Store.Users[rt.UserId]; !ok {
+			errMsg = "用户不存在"
+		} else if u.Banned {
+			errMsg = "账号已停用"
+		} else {
+			delete(a.Store.RefreshTokens, HashRefreshToken(presented))
+			// 解析旧 token 所属设备会话：sid 延续到新令牌；旧令牌没有会话则新建一条
+			oldSid := a.Store.FindSessionIdByToken(presented)
+			if oldSid != "" {
+				sid = oldSid
+			} else {
+				sid = newGUID()
+			}
+			access, refresh = CreateTokens(u, sid)
+			a.Store.RefreshTokens[HashRefreshToken(refresh)] = &RefreshToken{
+				Value:     HashRefreshToken(refresh),
+				UserId:    u.Id,
+				ExpiresAt: Time{Time: now.Add(7 * 24 * time.Hour)},
+			}
+			a.Store.BindSession(u.Id, sid, refresh, ua, ip)
+			cacheKey = a.ensureCacheKeyLocked(u)
+		}
+	}
+	a.Store.Unlock()
+
+	if errMsg != "" {
+		clearRefreshCookie(w, r)
+		fail(w, http.StatusUnauthorized, errMsg)
+		return
+	}
+	setRefreshCookie(w, r, refresh)
+	ok(w, map[string]any{
+		"accessToken": access,
+		"expiresIn":   7200,
+		"cacheKey":    cacheKey,
+	})
+}
+
+func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
+	var req authRefreshRequest
+	_ = readJSON(r, &req)
+	presented := presentedRefreshToken(r, req.RefreshToken)
+	if len(presented) > 512 {
+		presented = ""
+	}
+	me := currentUserID(r)
+	mySid := currentSid(r)
+	type sessTarget struct{ uid, sid string }
+	targets := map[sessTarget]bool{}
+	var conns []string
+
+	a.Store.Lock()
+	if presented != "" {
+		delete(a.Store.RefreshTokens, HashRefreshToken(presented))
+		if me != "" {
+			if sid := a.Store.FindSessionIdByToken(presented); sid != "" {
+				targets[sessTarget{me, sid}] = true
+			}
+			a.Store.EndSessionByToken(me, presented)
+		} else if zuid, zsid, ok := a.Store.TryFindSessionByToken(presented); ok {
+			targets[sessTarget{zuid, zsid}] = true
+			a.Store.EndSession(zuid, zsid)
+		}
+	}
+	// 即使没有 refresh cookie，也按 access token 的 sid 结束当前设备会话。
+	if me != "" && mySid != "" {
+		if a.Store.EndSession(me, mySid) {
+			targets[sessTarget{me, mySid}] = true
+		}
+	}
+	// 被结束会话的 WebSocket 连接必须同步断开，否则旧连接仍可继续接收实时消息。
+	for cid, c := range a.Store.Connections {
+		if c != nil && targets[sessTarget{c.UserId, c.Sid}] {
+			conns = append(conns, cid)
+		}
+	}
+	a.Store.Unlock()
+
+	if len(conns) > 0 {
+		a.Hub.AbortConnections(conns, "ForceLogout", "*")
+	}
+
+	clearRefreshCookie(w, r)
+	ok(w, map[string]any{"ok": true})
+}

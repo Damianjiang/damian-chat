@@ -1,7 +1,7 @@
 <template>
   <v-sheet class="wx-panes" flat>
     <div class="wx-pane-header pa-2 d-flex align-center ga-1">
-      <!-- 返回按钮：搜索是独立 section（不在底部导航里），没有它用户进去出不来 -->
+
       <v-btn icon="mdi-arrow-left" variant="text" @click="goBack" />
       <v-text-field
         v-model="q"
@@ -16,7 +16,7 @@
     </div>
 
     <div class="flex-grow-1 overflow-y-auto wx-scroll">
-      <!-- 站内搜索：联系人 / 会话 / 朋友圈 -->
+
       <template v-if="searched">
         <v-subheader class="pa-2">{{ t('search.contacts') }}</v-subheader>
         <search-result-list :items="localContacts" @select="onSelectContact" />
@@ -48,7 +48,6 @@
   const q = ref('')
   const searched = ref(false)
 
-  /** 返回上一个界面：优先回「发现」页（搜索入口所在），浏览器历史为空时兜底。 */
   function goBack () {
     if (window.history.length > 1) router.back()
     else void router.replace('/discovery')
@@ -81,8 +80,7 @@
   async function doSearch () {
     searched.value = true
     if (convs.sessions.length === 0) await convs.loadSessions().catch(() => {})
-    // 只做「补齐」，绝不带关键词 load：contacts.load(kw) 会把 store.items 替换成
-    // 搜索结果，退出搜索后通讯录页只剩上次搜过的子集（ContactsPane 的已知坑）。
+
     await Promise.allSettled([contacts.load(), moments.load(false)])
   }
 
@@ -98,5 +96,4 @@
     const c = contacts.items.find(x => x.id === item.id)
     if (c?.user?.id) router.push({ name: 'contact-profile', params: { id: c.user.id } })
   }
-
 </script>

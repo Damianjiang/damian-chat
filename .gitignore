@@ -1,28 +1,32 @@
-# ---- 构建产物 / Build output ----
-**/bin/
-**/obj/
+# Dependencies and build output
 node_modules/
 dist/
-# Vite 前端构建产物直接输出到后端 wwwroot（部署/运行时只需后端）
-server/WeChatWeb/wwwroot/
+out/
+build/
+.cache/
+cache/
+web/components.d.ts
+web/.vite/
+*.tsbuildinfo
+server/wwwroot/
+server/adminweb/
+*.exe
 
-# ---- 运行时数据 / 用户数据 / 密钥（永不提交）----
-# 注意：后端源码 DataStore.cs 等 .cs 与运行时数据同处 server/WeChatWeb/Data/ 目录
-# （Windows 大小写不敏感，代码里写的 "data" 即物理上的 "Data"）。
-# 因此整目录忽略运行时杂项，但显式放行其中的 .cs 源码，保证仓库可编译。
-server/WeChatWeb/Data/*
-!server/WeChatWeb/Data/*.cs
-server/WeChatWeb/logs/
-server/WeChatWeb/security.json
-server/WxAdmin/wxadmin.json
-server/WxAdminGui/wxadmin.json
-.server.pid
+# Runtime data and local config
+server/Data/
+server/data/
+server/logs/
+server/security.json
+server/wxadmin.json
+server/certs/
+**/certs/
+*.log
 *.pid
-# 运行期临时日志
+.server.pid
 .s.log
 .s.err
 
-# ---- 密钥 / secrets（永不提交）----
+# Secrets
 *.key
 *.pem
 *.p12
@@ -31,25 +35,25 @@ server/WxAdminGui/wxadmin.json
 .env.*
 !.env.example
 
-# ---- 编辑器 / 系统 ----
-.vs/
-.vscode/*
-!.vscode/extensions.json
-*.user
-*.suo
-Thumbs.db
-.DS_Store
-
-# vite 构建期产物（unplugin-vue-components 自动生成）
-web/components.d.ts
-
-# 扫描器状态目录（任何层级，机器生成不入库）
-**/.mimosa/
-
-# ---- 本地部署/发版工作目录（含临时产物，永不提交）----
+# Local work files and temporary artifacts
+更新日志.txt
 .backup/
 .pkg/
 .release/
 .shots/
-# 证书工作目录双保险（Data 规则已覆盖，显式再禁一次）
-**/certs/
+*.tmp
+*.bak
+*.orig
+*.rej
+**/.mimosa/
+
+# Editors and OS
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.iml
+*.user
+*.suo
+Thumbs.db
+.DS_Store

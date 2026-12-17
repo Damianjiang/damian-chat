@@ -1,22 +1,3 @@
-/**
- * lib/idb.ts
- *
- * IndexedDB 本地缓存层：服务端只存最近 7 天聊天记录（与文件保留期对齐），更早/离线的「接收聊天记录」与
- * 「图片/视频/语音」媒体全部落到浏览器缓存（IndexedDB），换机/清缓存可控。
- *
- * 两个 object store：
- *  - messages  keyPath=id，索引 byConv(conversationId)：按会话存消息（聊天记录）
- *  - media     keyPath=fileId：按文件 id 存 Blob（图片/视频/语音，去重 + 按 at 淘汰）
- *
- * 安全：
- *  - IDB 不存 token；媒体仅以服务端 fileId 关联，无路径穿越面；渲染端走受控 Blob URL，无 XSS 面。
- *  - ★ 内容全程 AES-GCM 加密落盘（lib/idb-crypto.ts，密钥=服务端按用户签发的 CacheKey，
- *    存 sessionStorage）：裸提取 IndexedDB 文件只能拿到密文与会话 id 等结构字段，
- *    读不到聊天内容/图片。缓存明文从不落盘 —— 无密钥时写入直接跳过（按缓存未命中处理）。
- *  - DB v2：v1 是明文缓存，升级时整库清空重建（缓存可重建，不做双格式兼容）。
- * 浏览器隐私模式 / IDB 不可用时所有调用降级为空操作，不阻塞主流程。
- */
-
 import type { Message } from '@/types'
 import { decryptBytes, decryptText, encryptBytes, encryptText, hasCacheKey } from '@/lib/idb-crypto'
 
@@ -65,9 +46,6 @@ function tx (db: IDBDatabase, store: string, mode: IDBTransactionMode): IDBObjec
   return db.transaction(store, mode).objectStore(store)
 }
 
-/* ============ 消息（聊天记录，AES-GCM 加密落盘） ============ */
-
-/** 密文记录形态（明文只存在于加密前的内存里）。 */
 interface EncMessage {
   id: string
   conversationId: string
@@ -75,10 +53,9 @@ interface EncMessage {
   data: ArrayBuffer
 }
 
-/** 替换某会话的缓存消息：先删旧切片，再批量写入（单事务原子完成）。全部密文落盘。 */
 export async function idbPutMessages (conversationId: string, msgs: Message[]): Promise<void> {
   if (!supported() || !hasCacheKey()) {
-    return   // 无密钥绝不落明文：按缓存未命中处理，应用侧会从服务端重拉
+    return
   }
   try {
     // 事务外逐条加密（crypto 是异步的，不能进 IDB 事务内 await）
@@ -104,10 +81,9 @@ export async function idbPutMessages (conversationId: string, msgs: Message[]): 
       t.oncomplete = () => resolve()
       t.onerror = () => reject(t.error)
     })
-  } catch { /* 降级忽略 */ }
+  } catch {  }
 }
 
-/** 读某会话的缓存消息（升序）。解密失败的条目跳过（按缓存未命中处理）。 */
 export async function idbGetMessages (conversationId: string): Promise<Message[]> {
   if (!supported() || !hasCacheKey()) {
     return []
@@ -125,7 +101,7 @@ export async function idbGetMessages (conversationId: string): Promise<Message[]
     for (const r of rows) {
       try {
         out.push(JSON.parse(await decryptText(r.iv, r.data)) as Message)
-      } catch { /* 解密失败：该条按不存在处理 */ }
+      } catch {  }
     }
     return out
   } catch {
@@ -133,8 +109,6 @@ export async function idbGetMessages (conversationId: string): Promise<Message[]
   }
 }
 
-/** 删除单条消息缓存（按消息 id 主键）。跨设备删除广播到达时，接收端可能从未打开过该会话（内存为空），
- *  此时不能整段重写（会把对方该会话的整页缓存清光），只精准删掉这一条最安全。 */
 export async function idbRemoveMessage (messageId: string): Promise<void> {
   if (!supported() || !messageId) {
     return
@@ -147,10 +121,9 @@ export async function idbRemoveMessage (messageId: string): Promise<void> {
       t.oncomplete = () => resolve()
       t.onerror = () => reject(t.error)
     })
-  } catch { /* 降级忽略 */ }
+  } catch {  }
 }
 
-/** 聊天记录总条数（用于设置页显示）。 */
 export async function idbCountMessages (): Promise<number> {
   if (!supported()) {
     return 0
@@ -180,10 +153,8 @@ export async function idbClearMessages (): Promise<void> {
       t.oncomplete = () => resolve(undefined)
       t.onerror = () => reject(t.error)
     })
-  } catch { /* 忽略 */ }
+  } catch {  }
 }
-
-/* ============ 媒体（图片/视频/语音 blob，AES-GCM 8MB 分块加密落盘） ============ */
 
 export interface MediaRecord {
   fileId: string
@@ -193,7 +164,6 @@ export interface MediaRecord {
   at: number
 }
 
-/** 磁盘记录形态（密文 + 明文元数据：原始大小/时间戳用于淘汰，不泄露内容）。 */
 interface EncMedia {
   fileId: string
   at: number
@@ -204,10 +174,9 @@ interface EncMedia {
   data: ArrayBuffer
 }
 
-/** 写入/更新一个媒体 blob；超量淘汰最旧（按 at）。 */
 export async function idbPutMedia (fileId: string, blob: Blob, ext?: string, contentType?: string): Promise<void> {
   if (!supported() || !hasCacheKey()) {
-    return   // 无密钥绝不落明文
+    return
   }
   try {
     const plain = await blob.arrayBuffer()
@@ -218,7 +187,7 @@ export async function idbPutMedia (fileId: string, blob: Blob, ext?: string, con
       const t = db.transaction('media', 'readwrite')
       const store = t.objectStore('media')
       store.put(rec)
-      // 淘汰：超条数或超字节时删最旧
+
       const countReq = store.count()
       countReq.onsuccess = async () => {
         try {
@@ -229,8 +198,7 @@ export async function idbPutMedia (fileId: string, blob: Blob, ext?: string, con
             all.onsuccess = () => res(all.result as EncMedia[])
             all.onerror = () => rej(all.error)
           })
-          // cur 是同事务 put 之后取的 getAll，已包含刚写入的记录：
-          // 计数/字节都不能再 +1/+size（双计会每次插入多淘汰 1 条）
+          // cur 是同事务 put 之后取的 getAll，已包含刚写入的记录：计数/字节都不能再 +1/+size（双计会每次插入多淘汰 1 条）
           bytes = cur.reduce((s, r) => s + (r.size ?? 0), 0)
           if (countReq.result > MEDIA_MAX_COUNT) {
             toRemove = countReq.result - MEDIA_MAX_COUNT
@@ -251,13 +219,13 @@ export async function idbPutMedia (fileId: string, blob: Blob, ext?: string, con
               store.delete(r.fileId)
             }
           }
-        } catch { /* 淘汰失败不阻塞写入 */ }
+        } catch {  }
         resolve()
       }
       t.oncomplete = () => resolve()
       t.onerror = () => reject(t.error)
     })
-  } catch { /* 降级忽略 */ }
+  } catch {  }
 }
 
 export async function idbGetMedia (fileId: string): Promise<MediaRecord | null> {
@@ -298,19 +266,11 @@ export async function idbClearMedia (): Promise<void> {
       t.oncomplete = () => resolve(undefined)
       t.onerror = () => reject(t.error)
     })
-  } catch { /* 忽略 */ }
+  } catch {  }
 }
 
-/** 估算 IDB 总占用。三级兜底，保证 iPhone/iPad（旧版 Safari 没有 storage.estimate）也能显示 MB：
- *  1) navigator.storage.estimate（Chrome/Android、Safari 17+）
- *  2) webkitTemporaryStorage.queryUsageAndQuota（旧版 Safari/iOS 一直有）
- *  3) 遍历 messages/media 两个 store 手动求和（消息按 UTF-16 每字符 2 字节估，媒体按 blob.size） */
 export async function idbEstimateBytes (): Promise<number> {
   // 注意：不能用 navigator.storage.estimate / webkitTemporaryStorage ——
-  // 那两个统计的是整个源站（含 Service Worker 的静态资源缓存），而「清除缓存」
-  // 只清 IndexedDB，用户会看到"清完还有几 MB 清不掉"的假象。这里始终按
-  // messages/media 两个 store 实际求和，与可清除的范围严格一致。
-  // 旧版 Safari / iOS：webkit 前缀的配额 API 已弃用，一并走手动求和。
   if (!supported()) return 0
   try {
     const db = await openDB()
@@ -326,7 +286,7 @@ export async function idbEstimateBytes (): Promise<number> {
           c.continue()
         }
       }
-      // v2 记录是密文（data: ArrayBuffer + 结构字段），按密文字节计 —— 与磁盘占用一致
+
       walk('messages', (v: any) => (v?.data?.byteLength ?? 0) + ((v?.id?.length ?? 0) + (v?.conversationId?.length ?? 0) + (v?.iv?.length ?? 0)) * 2)
       const mediaSize = (v: any) => (v?.data?.byteLength ?? 0)
         + ((v?.fileId?.length ?? 0) + (v?.ext?.length ?? 0) + (v?.contentType?.length ?? 0) + (v?.iv?.length ?? 0)) * 2 + 8
@@ -336,11 +296,10 @@ export async function idbEstimateBytes (): Promise<number> {
       t.onabort = () => reject(t.error ?? new Error('idb transaction aborted'))
     })
     return bytes
-  } catch { /* 忽略 */ }
+  } catch {  }
   return 0
 }
 
-/** 删除单个媒体（按 fileId），供个性化背景图等场景按需清理。 */
 export async function idbRemoveMedia (fileId: string): Promise<void> {
   if (!supported() || !fileId) return
   try {
@@ -351,25 +310,19 @@ export async function idbRemoveMedia (fileId: string): Promise<void> {
       t.oncomplete = () => resolve()
       t.onerror = () => reject(t.error)
     })
-  } catch { /* 忽略 */ }
+  } catch {  }
 }
 
-/* ============ 用户个性化背景图（存浏览器缓存 IndexedDB，media store 固定 key） ============
- * 说明：用户「上传背景图片」存在浏览器缓存里（IndexedDB），不清理缓存不会丢。
- * 复用 media store 的 blob 能力，用一个保留 key 标识，避免 bump DB_VERSION。 */
 const USER_BG_KEY = '__user_bg__'
 
-/** 写入用户背景图（建议先压缩到合理尺寸再存）。 */
 export async function idbPutUserBg (blob: Blob, ext?: string, contentType?: string): Promise<void> {
   await idbPutMedia(USER_BG_KEY, blob, ext, contentType)
 }
 
-/** 读取用户背景图 blob。 */
 export async function idbGetUserBg (): Promise<MediaRecord | null> {
   return idbGetMedia(USER_BG_KEY)
 }
 
-/** 删除用户背景图。 */
 export async function idbClearUserBg (): Promise<void> {
   await idbRemoveMedia(USER_BG_KEY)
 }

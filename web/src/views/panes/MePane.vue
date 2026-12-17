@@ -1,6 +1,6 @@
 <template>
   <v-sheet class="wx-panes wx-me-bg" flat>
-    <!-- 顶部资料卡（点进去是个人资料页） -->
+
     <div class="pa-3">
       <v-sheet
         class="d-flex align-center ga-4 pa-4 rounded-lg"
@@ -48,6 +48,23 @@
     </v-list>
 
     <v-list bg-color="surface" class="mx-2 mb-2 wx-me-group">
+      <v-list-item>
+        <template #prepend>
+          <v-icon color="primary" :icon="theme.isDark ? 'mdi-weather-night' : 'mdi-white-balance-sunny'" />
+        </template>
+        <v-list-item-title>{{ t('appearance.quick') }}</v-list-item-title>
+        <v-list-item-subtitle class="text-body-small">{{ t('login.mode.light') }} / {{ t('login.mode.dark') }}</v-list-item-subtitle>
+        <template #append>
+          <v-switch
+            :model-value="theme.isDark"
+            color="primary"
+            density="compact"
+            hide-details
+            @update:model-value="(v: any) => theme.setMode(v ? 'dark' : 'light')"
+          />
+        </template>
+      </v-list-item>
+
       <v-list-item @click="router.push({ name: 'settings' })">
         <template #prepend><v-icon color="primary" icon="mdi-cog-outline" /></template>
         <v-list-item-title>{{ t('settings.title') }}</v-list-item-title>
@@ -63,7 +80,6 @@
       </v-list-item>
     </v-list>
 
-    <!-- 我的二维码名片 -->
     <v-dialog v-model="qrDialog" max-width="340">
       <v-card class="text-center pa-4">
         <div class="text-title-large font-weight-medium mb-4">{{ t('me.qr.title') }}</div>
@@ -87,7 +103,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 退出确认 -->
     <v-dialog v-model="logoutDialog" max-width="300">
       <v-card>
         <v-card-title class="text-body-large">{{ t('me.logout.confirm') }}</v-card-title>
@@ -110,11 +125,12 @@
   import { isPageMode } from '@/lib/device'
   import { t } from '@/lib/i18n'
   import { useAuthStore } from '@/stores/auth'
+  import { useThemeStore } from '@/stores/theme'
 
   const router = useRouter()
   const auth = useAuthStore()
+  const theme = useThemeStore()
 
-  /* 二维码名片：内容 wxapp://user/{id}，扫一扫页据此拉取资料并加好友 */
   const qrDialog = ref(false)
   const logoutDialog = ref(false)
   const myQr = ref('')
@@ -126,16 +142,15 @@
       .then(url => {
         myQr.value = url
       })
-      .catch(() => { /* 保持 loading */ })
+      .catch(() => {  })
   })
 
   async function logout () {
     logoutDialog.value = false
-    // 动态取 realtime 模块：静态 import 会把 55KB 的 SignalR chunk 拖进「我」页
-    //（其余入口都已是动态加载，唯独这里破功）
+
     try {
       (await import('@/lib/realtime')).stopRealtime()
-    } catch { /* 未连接则忽略 */ }
+    } catch {  }
     await auth.logout()
     router.replace({ name: 'login' })
   }

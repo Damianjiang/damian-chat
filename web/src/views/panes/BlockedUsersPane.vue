@@ -90,7 +90,6 @@
       const list = await contacts.loadBlocked()
       blockedUsers.value = list as unknown as BlockedUser[]
     } catch {
-      // 加载失败保持空态
     } finally {
       loaded.value = true
     }

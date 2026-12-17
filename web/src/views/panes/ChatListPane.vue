@@ -4,6 +4,13 @@
       <span class="wx-pane-title">{{ t('login.brand') }}</span>
 
       <div class="d-flex align-center gap-1 ml-auto">
+        <v-btn
+          :icon="theme.isDark ? 'mdi-weather-night' : 'mdi-white-balance-sunny'"
+          :title="t('appearance.toggle')"
+          size="small"
+          variant="text"
+          @click="toggleTheme"
+        />
         <v-btn icon="mdi-magnify" size="small" variant="text" @click="search = true" />
 
         <v-menu location="bottom end">
@@ -51,7 +58,7 @@
     </v-dialog>
 
     <div class="flex-grow-1 overflow-y-auto wx-scroll">
-      <!-- 折叠群聊入口：集中管理所有被折叠的群聊（含恢复/打开）。无折叠群时仍保留入口方便进入（空态提示） -->
+
       <v-list class="wx-folded-entry" lines="one">
         <v-list-item @click="foldedDialog = true">
           <template #prepend>
@@ -75,7 +82,6 @@
       <session-list :active-id="store.activeId" :sessions="visibleSessions" @open="onOpen" />
     </div>
 
-    <!-- 折叠群聊管理：列出所有被折叠的群 + 恢复 / 打开 / 取消免打扰 -->
     <v-dialog v-model="foldedDialog" max-width="440" scrollable>
       <v-card>
         <v-card-title class="text-body-large d-flex align-center gap-2">
@@ -120,7 +126,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 发起群聊：全屏选人面板 -->
     <v-dialog v-model="groupSheet" fullscreen transition="dialog-bottom-transition">
       <v-card class="wx-group-create">
         <v-toolbar class="wx-group-toolbar" density="compact" flat>
@@ -145,7 +150,7 @@
         />
 
         <div class="wx-pick-body">
-          <!-- 左：通讯录，每人带勾选框 -->
+
           <div class="wx-pick-left">
             <v-list bg-color="surface">
               <v-list-item
@@ -174,7 +179,6 @@
             </v-list>
           </div>
 
-          <!-- 右：已选成员 -->
           <div class="wx-pick-right">
             <v-list bg-color="surface">
               <v-list-item v-for="id in gMembers" :key="id">
@@ -194,7 +198,6 @@
           </div>
         </div>
 
-        <!-- 底部：全选 + 完成 -->
         <div class="d-flex align-center justify-space-between px-4 py-2">
           <v-btn variant="text" @click="toggleSelectAll">
             {{ allSelected ? t('group.pick.unselectAll') : t('group.pick.selectAll') }}
@@ -209,7 +212,6 @@
       </v-card>
     </v-dialog>
 
-    <!-- 群名称 -->
     <v-dialog v-model="nameDialog" max-width="340">
       <v-card>
         <v-card-title class="text-body-large">{{ t('group.name') }}</v-card-title>
@@ -240,10 +242,16 @@
   import { avatarColor } from '@/lib/utils'
   import { useContactsStore } from '@/stores/contacts'
   import { useConversationsStore } from '@/stores/conversations'
+  import { useThemeStore } from '@/stores/theme'
 
   const router = useRouter()
   const store = useConversationsStore()
   const contacts = useContactsStore()
+  const theme = useThemeStore()
+
+  function toggleTheme () {
+    theme.setMode(theme.isDark ? 'light' : 'dark')
+  }
 
   const search = ref(false)
   const kw = ref('')
@@ -254,33 +262,30 @@
   const nameDialog = ref(false)
   const foldedDialog = ref(false)
 
-  /** 被折叠的群聊（集中在"折叠群聊"里管理，从主列表隐藏）。 */
   const foldedGroups = computed(() => store.sessions.filter(s => s.kind === 'group' && s.folded))
-  /** 主列表只显示未折叠的会话（被折叠的群聊收进上方入口）。 */
-  const visibleSessions = computed(() => store.sessions.filter(s => !s.folded))
+
+  const visibleSessions = computed(() => store.sessions.filter(s => !s.folded && !(s.kind === 'system' && s.hidden)))
 
   function onOpen (id: string) {
     router.push({ name: 'chat-detail', params: { id } })
   }
 
-  /** 从"折叠群聊"恢复某群（取消折叠 → 回到主列表）。 */
   async function restoreFolded (s: Conversation) {
     await store.toggleFold(s.id, false)
   }
 
-  /** 从"折叠群聊"直接打开某群（保持折叠状态，仅进入聊天）。 */
   function openFolded (s: Conversation) {
     foldedDialog.value = false
     router.push({ name: 'chat-detail', params: { id: s.id } })
   }
 
-  /** 本地搜索：过滤已有会话 + 通讯录联系人（无请求、不污染 store） */
   const searchResults = computed<ResultItem[]>(() => {
     const k = kw.value.trim().toLowerCase()
     if (!k) return []
     const convs = store.sessions
-      .filter(s => s.title.toLowerCase().includes(k))
-      .map(s => ({ id: s.id, title: s.title, subtitle: t('sess.kind'), unread: s.unread > 0 }))
+      .map(s => ({ s, title: s.kind === 'system' ? t('sys.notice.title') : s.title }))
+      .filter(({ s, title }) => title.toLowerCase().includes(k) && !(s.kind === 'system' && s.hidden))
+      .map(({ s, title }) => ({ id: s.id, title, subtitle: t('sess.kind'), unread: s.unread > 0 }))
     const ctts = contacts.items
       .filter(c =>
         (c.user?.nickname ?? '').toLowerCase().includes(k)
@@ -320,8 +325,7 @@
   function uidOf (c: { user?: { id: string } | null, id: string }) {
     return c.user?.id ?? c.id
   }
-  /** 联系人 id→联系人 Map：此前每行 nickOf/avrOf 各做 O(n) find（nickOf 还 find 两次），
-   *  选人面板每勾一个成员全表扫 3 次；建一次 Map 后所有行 O(1) 查。 */
+
   const contactById = computed(() => {
     const m = new Map<string, typeof contacts.items[number]>()
     for (const c of contacts.items) m.set(c.user?.id ?? c.id, c)
@@ -378,7 +382,7 @@
       await store.loadSessions()
       router.push({ name: 'group', params: { id: g.id } })
     } catch {
-      // 创建失败：关闭命名框保留选人面板，用户可重试
+
       nameDialog.value = false
     }
   }
@@ -401,18 +405,15 @@
   background: #ededed;
 }
 
-/* 工具栏固定高度，不被 flex 拉伸（否则会撑成整屏空白） */
 .wx-group-toolbar {
   flex: 0 0 auto;
   height: 48px;
 }
 
-/* 搜索框所在行也不拉伸 */
 .wx-group-create > .v-input {
   flex: 0 0 auto;
 }
 
-/* 选人区：左通讯录 / 右已选 */
 .wx-pick-body {
   display: flex;
   flex: 1 1 auto;
@@ -448,8 +449,6 @@
   cursor: pointer;
 }
 
-/* 手机/窄屏：左右两列挤在一起（右列已选区只有 ~150px，名字被砍成一坨）。
-   改为上下堆叠、各自可滚动，各占一半高度。iPad 横屏/电脑（≥561px）保持并排。 */
 @media (max-width: 560px) {
   .wx-pick-body {
     flex-direction: column;

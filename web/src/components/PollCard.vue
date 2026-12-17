@@ -6,7 +6,7 @@
         v-if="poll"
         density="comfortable"
         size="x-small"
-        :color="poll.closed ? undefined : 'primary'"
+        :color="poll.closed ? 'secondary' : 'primary'"
         variant="tonal"
       >
         {{ poll.closed ? t('poll.closed') : poll.multi ? t('poll.multiTag') : t('poll.single') }}
@@ -17,7 +17,6 @@
     <template v-else>
       <div class="mt-1 text-body-small text-medium-emphasis">{{ t('poll.votes', { n: totalVoters }) }}</div>
 
-      <!-- 选项：整行可点投票；票数占比以绿色进度条呈现（再点一次 = 多选取消该票，服务端裁决） -->
       <div class="mt-2 wx-poll-options">
         <button
           v-for="(opt, i) in poll.options"
@@ -78,7 +77,7 @@
     return total > 0 ? Math.round((votesOf(i) * 100) / total) : 0
   }
   const isMine = (i: number) => !!auth.user?.id && !!poll.value?.options[i]?.userIds.includes(auth.user.id)
-  // 截止按钮只给发起人看（服务端对群主同样放行，这里保持界面简单）
+
   const canClose = computed(() => !!poll.value && !poll.value.closed && poll.value.createdBy === auth.user?.id)
 
   const msg = ref('')
@@ -113,10 +112,7 @@
 
 <style scoped>
 .wx-poll-card {
-  /* 宽度必须由父容器（气泡列）约束：
-     min(280px, 100%) 里的 100% 是相对「flex 容器的内容盒」而不是气泡列的 max-width，
-     360px 屏上 280px 会顶穿 72% 的气泡列，把右侧自己的头像盖掉。
-     改成 width:100% + max-width，宽度永远不超过气泡列可用宽。 */
+
   width: 100%;
   max-width: 262px;
   min-width: 0;

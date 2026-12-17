@@ -1,9 +1,5 @@
 <template>
-  <!--
-    全局「发现新版本」弹窗：打开 webapp 检测到服务端有新构建时出现。
-    三个选择：立即更新 / 稍后 / 忽略（忽略只针对这一个版本）。
-    与设置页共用 lib/updater 的状态，任何入口触发都只有这一个弹窗，不会重复弹。
-  -->
+
   <v-dialog :model-value="showUpdatePrompt" max-width="400" persistent>
     <v-card class="wx-update-card">
       <v-card-title class="text-body-large d-flex align-center">

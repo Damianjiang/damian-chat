@@ -12,7 +12,7 @@
 
           <v-btn
             v-if="recent.length > 0"
-            :color="deleting ? 'error' : undefined"
+            :class="deleting ? 'text-error' : ''"
             :icon="deleting ? 'mdi-delete' : 'mdi-delete-outline'"
             size="x-small"
             variant="text"

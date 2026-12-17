@@ -41,7 +41,6 @@
       </div>
     </div>
 
-    <!-- 评论输入（底部安全区：全面屏手势条不压按钮） -->
     <div v-if="commenting" class="d-flex gap-2 pa-2" style="border-top: 1px solid rgb(var(--v-theme-wechat-divider)); padding-bottom: max(8px, env(safe-area-inset-bottom, 0px))">
       <v-textarea
         v-model="commentText"
@@ -107,11 +106,10 @@
       commentText.value = ''
       commenting.value = false
     } catch {
-      // 评论失败保持输入，用户可重试
+
     }
   }
 
-  /** Enter=换行、Shift+Enter=发送（与聊天输入框一致）；输入法组词中的回车是选词，不拦截 */
   function onCommentKeydown (e: KeyboardEvent) {
     if (e.isComposing || (e as unknown as { keyCode?: number }).keyCode === 229) return
     if (e.key === 'Enter' && e.shiftKey) {
@@ -130,14 +128,12 @@
 
   async function onDelete () {
     if (!moment.value) return
-    // 与列表页同规：删除前确认（此前详情页一键直删）
     if (!(await confirm({ text: t('moments.delete.text'), danger: true }))) return
     const id = moment.value.id
     try {
       await moments.remove(id)
       goBack()
     } catch {
-      // 删除失败留在原地
     }
   }
 
@@ -145,9 +141,6 @@
     router.push({ name: 'moments' })
   }
 
-  /** 深链兜底：列表里找不到就单独拉取这一条（GET /moments/{id}）。
-   *  带切换令牌：pane 不按 id 重挂载，快速 A→B 时慢响应会把 A 的动态/错误态
-   *  写进 B 的页面（与 ChatDetailPane convSwitchSeq 同款）。 */
   let loadSeq = 0
   async function ensureLoaded () {
     const seq = ++loadSeq
@@ -175,7 +168,6 @@
   border-bottom: 1px solid rgb(var(--v-theme-wechat-divider));
 }
 
-/* 评论支持多行：换行原样显示 */
 .wx-comment-text {
   white-space: pre-wrap;
   word-break: break-word;
