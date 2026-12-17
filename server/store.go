@@ -256,6 +256,7 @@ func (s *DataStore) BindSession(userId, sid, refreshToken, ua, ip string) {
 		sess.Device = ua
 	}
 	sess.RefreshToken = tokenHash
+	sess.RefreshExpiresAt = Time{Time: Now().Add(refreshTokenTTL)}
 	s.loginIndex[tokenHash] = sid
 	s.MarkDirty()
 }

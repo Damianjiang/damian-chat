@@ -31,6 +31,7 @@ type adminSecurityUpdate struct {
 	SmtpPort               *int
 	SmtpUser               *string
 	SmtpPass               *string
+	ClearPass              *bool
 	SmtpFrom               *string
 	SmtpSsl                *bool
 }
@@ -148,8 +149,12 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "SMTP 授权码过长")
 		return
 	}
-	if req.SmtpPass != nil {
-		s.SmtpPass = strings.TrimSpace(*req.SmtpPass)
+	if req.ClearPass != nil && *req.ClearPass {
+		s.SmtpPass = ""
+	} else if req.SmtpPass != nil {
+		if pass := strings.TrimSpace(*req.SmtpPass); pass != "" {
+			s.SmtpPass = pass
+		}
 	}
 	if req.SmtpFrom != nil {
 		s.SmtpFrom = strings.TrimSpace(*req.SmtpFrom)

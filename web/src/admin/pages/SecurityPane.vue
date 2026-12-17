@@ -164,6 +164,7 @@ async function save (): Promise<boolean> {
     }
     if (clearPass.value) {
       payload.smtpPass = ''
+      payload.clearPass = true
     } else if (form.smtpPass) {
       payload.smtpPass = form.smtpPass
     }

@@ -408,7 +408,7 @@ export const deleteUser = (id: string) =>
 
 export const getSecurity = () => request<SecurityConfig>('GET', '/api/admin/security')
 
-export const putSecurity = (payload: Partial<SecurityConfig> & { smtpPass?: string }) =>
+export const putSecurity = (payload: Partial<SecurityConfig> & { smtpPass?: string; clearPass?: boolean }) =>
   request<SecurityConfig>('PUT', '/api/admin/security', { body: payload })
 
 export const sendTestEmail = (to: string) =>

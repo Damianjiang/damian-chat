@@ -51,7 +51,7 @@ func mwSecurityHeaders(next http.Handler, enableHsts bool) http.Handler {
 				"img-src 'self' data: blob:; "+
 				"font-src 'self' data:; "+
 				"media-src 'self' blob: data:; "+
-				"connect-src 'self' blob: data:; "+
+				"connect-src 'self' blob: data: ws: wss:; "+
 				"worker-src 'self' blob:; "+
 				"child-src 'self' blob:; "+
 				"frame-src 'self' blob:; "+

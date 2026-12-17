@@ -61,6 +61,19 @@ api.interceptors.request.use(config => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  // 写请求统一按 JSON 发送：无请求体的 POST/PUT/PATCH/DELETE 也补一个 {}，
+  // 避免浏览器/axios 省略 Content-Type 或不带 JSON 头，被后端请求头守卫拦截（415）。
+  const method = String(config.method ?? 'get').toLowerCase()
+  if (method === 'post' || method === 'put' || method === 'patch' || method === 'delete') {
+    const data = config.data
+    const isForm = typeof FormData !== 'undefined' && data instanceof FormData
+    const isBlob = typeof Blob !== 'undefined' && data instanceof Blob
+    const isBinary = data instanceof ArrayBuffer || (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(data))
+    if (!isForm && !isBlob && !isBinary) {
+      if (data === undefined || data === null) config.data = {}
+      config.headers['Content-Type'] = 'application/json'
+    }
+  }
   withLangHeaders(config.headers as unknown as Record<string, unknown>)
   attachReplayHeaders(config.headers as unknown as Record<string, unknown>, String(config.method ?? 'get'))
   return config
@@ -76,9 +89,10 @@ api.interceptors.response.use(
       original._retry = true
       try {
 
-        refreshing = refreshing ?? axios.post('/api/auth/refresh', undefined, {
+        refreshing = refreshing ?? axios.post('/api/auth/refresh', {}, {
           timeout: 20_000,
           headers: {
+            'Content-Type': 'application/json',
             'X-Lang': currentRequestLang(),
             'Accept-Language': currentRequestLang(),
             ...replayHeaderValues('post'),

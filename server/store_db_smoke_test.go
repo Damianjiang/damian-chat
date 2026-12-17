@@ -81,6 +81,12 @@ func TestStoreSQLiteMigrationAndReopen(t *testing.T) {
 	if s2.GetMessageById("m-2") == nil {
 		t.Fatal("new message missing after reopen")
 	}
+	if forgot := HashRefreshToken("raw-token-should-hash"); s2.RefreshTokens[forgot] == nil || s2.RefreshTokens[forgot].UserId != "u-1" {
+		t.Fatal("refresh token not restored after reopen")
+	}
+	if s2.FindSessionIdByToken("raw-token-should-hash") != "sid-1" {
+		t.Fatal("refresh token session index not restored after reopen")
+	}
 	if s2.Users["u-1"].Privacy == nil {
 		t.Fatal("privacy map not normalized")
 	}

@@ -383,19 +383,11 @@ func mwBodyLimit(next http.Handler) http.Handler {
 			} else if pathHasPrefix(p, "/api/admin") {
 				capBytes = 64 << 20
 			}
-			if r.ContentLength > 0 {
-				if r.ContentLength > capBytes {
-					fail(w, http.StatusRequestEntityTooLarge, "请求体过大")
-					return
-				}
-				r.Body = http.MaxBytesReader(w, r.Body, capBytes)
-			} else {
-				if r.ContentLength < 0 && (r.Method == http.MethodPost || r.Method == http.MethodPut) && !isUpload {
-					fail(w, http.StatusLengthRequired, "请求缺少 Content-Length")
-					return
-				}
-				r.Body = http.MaxBytesReader(w, r.Body, capBytes)
+			if r.ContentLength > capBytes {
+				fail(w, http.StatusRequestEntityTooLarge, "请求体过大")
+				return
 			}
+			r.Body = http.MaxBytesReader(w, r.Body, capBytes)
 		}
 		next.ServeHTTP(w, r)
 	})

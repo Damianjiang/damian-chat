@@ -440,8 +440,20 @@ func (s *DataStore) applyLegacySnapshot(snap *StoreSnapshot) bool {
 				ls.RefreshToken = HashRefreshToken(ls.RefreshToken)
 				changed = true
 			}
+			if ls.RefreshExpiresAt.IsZero() {
+				base := ls.LastSeen.Time
+				if base.IsZero() {
+					base = ls.CreatedAt.Time
+				}
+				ls.RefreshExpiresAt = Time{Time: base.Add(refreshTokenTTL)}
+			}
 			if ls.RefreshToken != "" {
 				s.loginIndex[ls.RefreshToken] = ls.Id
+				s.RefreshTokens[ls.RefreshToken] = &RefreshToken{
+					Value:     ls.RefreshToken,
+					UserId:    k,
+					ExpiresAt: ls.RefreshExpiresAt,
+				}
 			}
 		}
 	}
@@ -829,9 +841,21 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 			ls.RefreshToken = HashRefreshToken(ls.RefreshToken)
 			changed = true
 		}
+		if ls.RefreshExpiresAt.IsZero() {
+			base := ls.LastSeen.Time
+			if base.IsZero() {
+				base = ls.CreatedAt.Time
+			}
+			ls.RefreshExpiresAt = Time{Time: base.Add(refreshTokenTTL)}
+		}
 		s.LoginSessions[uid] = append(s.LoginSessions[uid], &ls)
 		if ls.RefreshToken != "" {
 			s.loginIndex[ls.RefreshToken] = ls.Id
+			s.RefreshTokens[ls.RefreshToken] = &RefreshToken{
+				Value:     ls.RefreshToken,
+				UserId:    uid,
+				ExpiresAt: ls.RefreshExpiresAt,
+			}
 		}
 		rowsMap["login_sessions"][uid+"\x00"+sid] = rowSession(uid, sid, payload)
 	}

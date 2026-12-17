@@ -11,6 +11,7 @@ import (
 )
 
 const refreshCookieName = "wx_refresh"
+const refreshTokenTTL = 7 * 24 * time.Hour
 
 var dummyAuthHash = HashPassword("timing-equalizer")
 
@@ -108,7 +109,7 @@ func (a *App) issueSessionTokens(u *User, ip, ua string) (access, refresh, sid, 
 	a.Store.RefreshTokens[HashRefreshToken(refresh)] = &RefreshToken{
 		Value:     HashRefreshToken(refresh),
 		UserId:    u.Id,
-		ExpiresAt: Time{Time: Now().Add(7 * 24 * time.Hour)},
+		ExpiresAt: Time{Time: Now().Add(refreshTokenTTL)},
 	}
 	cacheKey = a.ensureCacheKeyLocked(u)
 	return
@@ -731,7 +732,7 @@ func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
 			a.Store.RefreshTokens[HashRefreshToken(refresh)] = &RefreshToken{
 				Value:     HashRefreshToken(refresh),
 				UserId:    u.Id,
-				ExpiresAt: Time{Time: now.Add(7 * 24 * time.Hour)},
+				ExpiresAt: Time{Time: now.Add(refreshTokenTTL)},
 			}
 			a.Store.BindSession(u.Id, sid, refresh, ua, ip)
 			cacheKey = a.ensureCacheKeyLocked(u)

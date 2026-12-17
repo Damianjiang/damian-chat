@@ -94,12 +94,13 @@ type Contact struct {
 }
 
 type LoginSession struct {
-	Id           string
-	Device       string
-	LastIp       string
-	LastSeen     Time
-	CreatedAt    Time
-	RefreshToken string
+	Id               string
+	Device           string
+	LastIp           string
+	LastSeen         Time
+	CreatedAt        Time
+	RefreshToken     string
+	RefreshExpiresAt Time
 }
 
 type UserConvFlags struct {

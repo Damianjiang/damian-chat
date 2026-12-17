@@ -244,7 +244,9 @@ export function initUpdater () {
 
   if (!canUseSw()) return
 
-  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+  // 带构建版本查询参数：绕开 CDN 对 /sw.js 的旧缓存，新版本一定拿到新的 SW
+  const swUrl = `/sw.js?v=${encodeURIComponent(RUNNING_VERSION)}`
+  navigator.serviceWorker.register(swUrl, { updateViaCache: 'none' })
     .then(reg => {
       watchRegistration(reg)
       try {
