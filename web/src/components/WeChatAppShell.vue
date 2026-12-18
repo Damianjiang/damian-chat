@@ -9,6 +9,7 @@
 
   <v-navigation-drawer
     v-if="mode === 'three'"
+    class="wx-rail"
     :disable-resize-watcher="true"
     permanent
     width="88"
@@ -20,13 +21,16 @@
         :key="item.to"
         :active="isRailActive(item)"
         :class="{ 'wx-nav-unread': item.to === '/chat' && totalUnread > 0 }"
-        :prepend-icon="item.icon"
-        :title="item.label"
         active-color="primary"
         rounded="lg"
-        class="text-center"
+        class="wx-rail-item"
         @click="navigate(item.to)"
-      />
+      >
+        <div class="wx-rail-btn">
+          <v-icon :icon="item.icon" size="22" />
+          <span class="wx-rail-label">{{ item.label }}</span>
+        </div>
+      </v-list-item>
     </v-list>
   </v-navigation-drawer>
 
@@ -358,6 +362,41 @@ async function ackWxidPrompt () {
 </script>
 
 <style scoped>
+.wx-rail-item {
+  min-height: 64px;
+  padding: 6px 4px !important;
+}
+
+.wx-rail-item :deep(.v-list-item__content) {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  padding: 0;
+}
+
+.wx-rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  line-height: 1;
+}
+
+.wx-rail-label {
+  display: block;
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .wx-nav-unread :deep(.v-icon) {
   position: relative;
 }
