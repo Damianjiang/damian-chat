@@ -1,7 +1,7 @@
 <template>
   <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
     <v-toolbar density="compact" flat border="b">
-      <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
+      <v-btn icon="mdi-arrow-left" variant="text" @click="goBack" />
       <v-toolbar-title class="text-body-large font-weight-medium">{{ t('settings.blocked') }}</v-toolbar-title>
     </v-toolbar>
 
@@ -59,7 +59,6 @@
 <script setup lang="ts">
   import { onMounted, ref } from 'vue'
   import { useRouter } from 'vue-router'
-  import { isPageMode } from '@/lib/device'
   import { t } from '@/lib/i18n'
   import { useContactsStore } from '@/stores/contacts'
   import { confirm } from '@/lib/confirm'
@@ -67,7 +66,6 @@
 
   const router = useRouter()
   const contacts = useContactsStore()
-  const isMobile = isPageMode
 
   interface BlockedUser { id: string, blocked: boolean, isFriend: boolean, user: User | null }
 

@@ -1,7 +1,7 @@
 <template>
   <v-sheet class="bg-background d-flex flex-column h-100 overflow-hidden" flat>
     <v-toolbar density="compact" flat border="b">
-      <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="smartBack({ name: 'me' })" />
+      <v-btn icon="mdi-arrow-left" variant="text" @click="smartBack({ name: 'me' })" />
       <v-toolbar-title class="text-body-large font-weight-medium">{{ t('settings.profile') }}</v-toolbar-title>
     </v-toolbar>
 
@@ -281,7 +281,6 @@
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
   import { uploadSmart } from '@/lib/upload'
-  import { isPageMode } from '@/lib/device'
   import { useSmartBack } from '@/lib/nav'
   import { fileUrl } from '@/lib/files'
   import { compressImage } from '@/lib/imgCompress'
@@ -296,7 +295,6 @@
 
   let pendingProfileWrite: { payload: Record<string, unknown>, msg: string } | null = null
 
-  const isMobile = isPageMode
   const meId = computed(() => auth.user?.id ?? 'me')
 
   const genderText = computed(() => {

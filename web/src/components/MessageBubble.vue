@@ -87,6 +87,7 @@
           decoding="async"
           loading="lazy"
           :src="src"
+          :title="t('viewer.preview')"
           @click="$emit('preview', message)"
           @error="imgLoaded = true"
           @load="imgLoaded = true"
@@ -514,6 +515,9 @@
       clearTimeout(pressTimer)
       pressTimer = null
     }
+    // 桌面鼠标左键不触发长按菜单：长按菜单只用于触屏/触控笔，
+    // 否则慢一点的点击会先弹出菜单并拦截图片预览等点击操作（桌面右键已有 contextmenu）。
+    if (e.pointerType === 'mouse') return
     startPoint.value = { x: e.clientX, y: e.clientY }
     lastPoint.value = { x: e.clientX, y: e.clientY }
     pressTimer = setTimeout(() => {
@@ -931,6 +935,7 @@
   object-fit: contain;
   background: rgba(128, 128, 128, 0.08);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  cursor: zoom-in;
 }
 
 .wx-img.wx-img-fade:not(.is-loaded) {

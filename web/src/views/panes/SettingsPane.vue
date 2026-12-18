@@ -1,7 +1,7 @@
 <template>
   <v-sheet class="d-flex flex-column h-100 overflow-hidden" flat>
     <v-toolbar density="compact" flat border="b">
-      <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
+      <v-btn icon="mdi-arrow-left" variant="text" @click="goBack" />
 
       <v-toolbar-title class="text-body-large font-weight-medium" @click="onTitleClick">{{ t('settings.title') }}</v-toolbar-title>
     </v-toolbar>
@@ -614,7 +614,6 @@
     toText,
     type LogEntry,
   } from '@/lib/clientlog'
-  import { isPageMode } from '@/lib/device'
   import { clearMediaCache, mediaCacheCount } from '@/lib/files'
   import { idbEstimateBytes } from '@/lib/idb'
   import {
@@ -641,8 +640,6 @@
   const auth = useAuthStore()
   const contacts = useContactsStore()
   const langStore = useLanguageStore()
-
-  const isMobile = isPageMode
 
   const langOptions = computed(() => [
     { value: 'auto', label: t('settings.lang.auto') },

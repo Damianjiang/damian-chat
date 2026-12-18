@@ -1,7 +1,7 @@
 <template>
   <v-sheet class="bg-background d-flex flex-column h-100 overflow-hidden" flat>
     <v-toolbar density="compact" flat border="b">
-      <v-btn v-if="isMobile" icon="mdi-arrow-left" variant="text" @click="goBack" />
+      <v-btn icon="mdi-arrow-left" variant="text" @click="goBack" />
       <v-toolbar-title class="text-body-large font-weight-medium">{{ t('me.favorites') }}</v-toolbar-title>
     </v-toolbar>
 
@@ -49,7 +49,6 @@
   import { useRouter } from 'vue-router'
   import { api } from '@/lib/api'
   import { confirm } from '@/lib/confirm'
-  import { isPageMode } from '@/lib/device'
   import { useSmartBack } from '@/lib/nav'
   import { t } from '@/lib/i18n'
 
@@ -65,7 +64,6 @@
 
   const router = useRouter()
   const smartBack = useSmartBack()
-  const isMobile = isPageMode
 
   const items = ref<FavoriteItem[]>([])
   const loading = ref(true)
