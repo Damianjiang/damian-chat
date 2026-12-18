@@ -3,6 +3,11 @@ import type { DictPack } from '../i18n'
 const pack: DictPack = {
   'zh-Hans': {
     'security.title': '安全设置',
+    'security.group.site': '站点信息',
+    'security.siteName': '站点名称',
+    'security.siteNameHint': '显示在登录页、关于页面和浏览器标题中，最多 40 个字符',
+    'security.emailIpDailyLimit': '每 IP 每日邮箱验证码上限',
+    'security.emailIpDailyLimitHint': '同一 IP 每天最多可发送/使用的邮箱验证码次数（默认 5 次）；注册或登录成功后自动重置该 IP 的额度',
     'security.group.register': '注册与验证',
     'security.registerKeyLabel': '注册密码',
     'security.registerKeyHint': '至少 8 位；已设置时留空表示不修改',
@@ -55,6 +60,11 @@ const pack: DictPack = {
   },
   'zh-Hant': {
     'security.title': '安全設定',
+    'security.group.site': '站點資訊',
+    'security.siteName': '站點名稱',
+    'security.siteNameHint': '顯示在登入頁、關於頁面與瀏覽器標題中，最多 40 個字元',
+    'security.emailIpDailyLimit': '每 IP 每日郵箱驗證碼上限',
+    'security.emailIpDailyLimitHint': '同一 IP 每天最多可傳送/使用的郵箱驗證碼次數（預設 5 次）；註冊或登入成功後自動重置該 IP 的額度',
     'security.group.register': '註冊與驗證',
     'security.registerKeyLabel': '註冊密碼',
     'security.registerKeyHint': '至少 8 位；已設定時留空表示不修改',
@@ -107,6 +117,11 @@ const pack: DictPack = {
   },
   en: {
     'security.title': 'Security',
+    'security.group.site': 'Site',
+    'security.siteName': 'Site name',
+    'security.siteNameHint': 'Shown on the login page, About page and browser title. Max 40 characters.',
+    'security.emailIpDailyLimit': 'Daily email code limit per IP',
+    'security.emailIpDailyLimitHint': 'Max email verification codes an IP can use per day (default 5). The quota resets after a successful registration or login.',
     'security.group.register': 'Registration & verification',
     'security.registerKeyLabel': 'Registration password',
     'security.registerKeyHint': 'At least 8 characters; leave empty to keep unchanged when set',

@@ -203,6 +203,7 @@ func (a *App) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		"registerOpen": registerOpen,
 		"registerMode": registerMode,
 		"smtpReady":    smtpReady,
+		"siteName":     normalizeSiteName(a.Sec.SiteName),
 	})
 }
 
@@ -268,18 +269,21 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 			ok(w, map[string]any{"ok": true})
 			return
 		}
+	case "register":
+		// 注册前先确认邮箱没有被占用，避免收完验证码才提示冲突
+		a.Store.Lock()
+		conflict := a.Store.identifierConflictLocked("", em, "")
+		a.Store.Unlock()
+		if conflict != "" {
+			fail(w, http.StatusConflict, conflict)
+			return
+		}
 	case "bind":
 		a.Store.Lock()
-		taken := false
-		for _, u := range a.Store.Users {
-			if strings.EqualFold(u.Email, em) && u.Id != me {
-				taken = true
-				break
-			}
-		}
+		conflict := a.Store.identifierConflictLocked("", em, me)
 		a.Store.Unlock()
-		if taken {
-			fail(w, http.StatusConflict, "该邮箱已被其他账号绑定")
+		if conflict != "" {
+			fail(w, http.StatusConflict, conflict)
 			return
 		}
 	}
@@ -302,7 +306,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	account := strings.TrimSpace(req.Account)
-	if len(account) > 128 || len(req.Password) > 128 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(req.PassToken) > 512 {
+	if len(account) > 254 || len(req.Password) > 128 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(req.PassToken) > 512 {
 		fail(w, http.StatusBadRequest, "请求参数不正确")
 		return
 	}
@@ -337,20 +341,8 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var snapshot Time
 	var storedHash string
 	a.Store.Lock()
-	for _, u := range a.Store.Users {
-		if u.Phone == account {
-			user = u
-			break
-		}
-	}
-	if user == nil {
-		for _, u := range a.Store.Users {
-			if strings.EqualFold(u.WxId, account) {
-				user = u
-				break
-			}
-		}
-	}
+	// 注册账号、绑定邮箱、大面号都可以用来登录（账号与邮箱不区分大小写）
+	user = a.Store.findUserByLoginAccountLocked(account)
 	if user != nil {
 		snapshot = user.PasswordChangedAt
 		storedHash = user.Password
@@ -404,6 +396,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	a.Store.Unlock()
 
 	a.Guard.ResetAccount(account)
+	a.EmailCodes.ResetIPDaily(ip)
 	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "ok", "user": user.Id, "account": account, "ip": ip, "ua": ua, "newDevice": newDevice})
 	if newDevice {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": user.Id, "ip": ip, "ua": ua})
@@ -522,6 +515,7 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 	a.Store.Unlock()
 
 	a.Guard.ResetAccount(email)
+	a.EmailCodes.ResetIPDaily(ip)
 	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "ok", "method": "email-code", "user": userID, "account": email, "ip": ip, "ua": ua, "newDevice": newDevice})
 	if newDevice {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": userID, "ip": ip, "ua": ua})
@@ -613,10 +607,6 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "不支持临时邮箱或一次性邮箱，请使用常用邮箱")
 			return
 		}
-		if codeErr := a.EmailCodes.Verify(email, req.EmailCode, "register"); codeErr != "" {
-			fail(w, http.StatusBadRequest, codeErr)
-			return
-		}
 		account = email
 	} else if !IsAccount(account) {
 		fail(w, http.StatusBadRequest, "账号需为 11 位手机号、3-32 位字母/数字/下划线，或 2-16 位中文")
@@ -632,50 +622,43 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 	var user *User
 	conflict := ""
-	conflictAccount := ""
 	a.Store.Lock()
-	for _, u := range a.Store.Users {
-		if u.Phone == account {
-			conflict = "该账号已被注册"
-			break
-		}
+	// 唯一性校验覆盖 注册账号 / 邮箱 / 大面号 三个字段，全部不区分大小写，防止互相覆盖或重名顶替。
+	checkAccount := account
+	if emailMode {
+		checkAccount = ""
 	}
-	if conflict == "" && email != "" {
-		for _, u := range a.Store.Users {
-			if u.Email == email {
-				conflict = "该邮箱已被绑定"
-				conflictAccount = account
-				break
-			}
-		}
-	}
-	if conflict == "" {
-		for _, u := range a.Store.Users {
-			if strings.EqualFold(u.WxId, account) {
-				conflict = "该账号已被用作大面号，请更换账号后重试"
-				break
-			}
-		}
-	}
+	conflict = a.Store.identifierConflictLocked(checkAccount, email, "")
 	if conflict != "" {
 		a.Store.Unlock()
-		a.Guard.RecordFailure(ip, conflictAccount, a.Sec)
+		a.Guard.RecordFailure(ip, account, a.Sec)
 		fail(w, http.StatusConflict, conflict)
 		return
+	}
+	if emailMode {
+		// 邮箱验证码必须属于本次注册的邮箱；放在冲突检查之后校验，失败时不会白白消耗验证码。
+		if codeErr := a.EmailCodes.Verify(email, req.EmailCode, "register"); codeErr != "" {
+			a.Store.Unlock()
+			fail(w, http.StatusBadRequest, codeErr)
+			return
+		}
 	}
 	user = a.Store.RegisterUserHashed(account, passwordHash)
 	if email != "" {
 		user.Email = email
 	}
 	if emailMode {
-		user.WxId = a.Store.GenerateUniqueWxIdLocked()
+		// RegisterUserHashed 已为邮箱账号生成唯一大面号，这里只补昵称
 		user.WxIdCustom = false
 		user.Nickname = "用户" + user.WxId[len(user.WxId)-4:]
 	}
+	// 新注册用户不再弹「设置大面号」引导；需要时可在设置里自行修改
+	user.WxIdPrompted = true
 	a.Store.Unlock()
 
 	a.sendWelcomeNotice(user.Id)
 	a.Guard.ResetAccount(account)
+	a.EmailCodes.ResetIPDaily(ip)
 	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "register-ok", "user": user.Id, "account": account, "ip": ip, "ua": ua})
 
 	access, refresh, _, cacheKey := a.issueSessionTokens(user, ip, ua)

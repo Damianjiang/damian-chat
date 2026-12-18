@@ -137,6 +137,15 @@ export interface AdminOverview {
     dataBytes: number
     dataFiles: number
     onlineUsers: number
+    appVersion: string
+    buildVersion: string
+    goVersion: string
+    osArch: string
+    goroutines: number
+    heapMb: number
+    allocMb: number
+    sysMb: number
+    gcCount: number
   }
   recentAttacks: RecentAttack[]
 }
@@ -164,6 +173,8 @@ export interface SecurityConfig {
   smtpFrom: string
   smtpSsl: boolean
   hasPass: boolean
+  siteName: string
+  emailIpDailyLimit: number
   file: string
 }
 

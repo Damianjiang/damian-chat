@@ -86,10 +86,21 @@ function readmePlugin (): Plugin {
   }
 }
 
+function readAppVersion () {
+  try {
+    const src = readFileSync(fileURLToPath(new URL('./src/lib/version.ts', import.meta.url)), 'utf8')
+    const m = /APP_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(src)
+    return m?.[1] ?? ''
+  } catch {
+    return ''
+  }
+}
+
 function writeVersionManifest () {
   const outPath = path.join(outDirAbs, 'version.json')
   const payload = JSON.stringify({
     version: BUILD_VERSION,
+    appVersion: readAppVersion(),
     ts: new Date().toISOString(),
     channels: ['assets', 'sw.js', 'index.html'],
   }, null, 2)

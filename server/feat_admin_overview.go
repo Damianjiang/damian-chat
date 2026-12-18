@@ -107,6 +107,13 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		honeyTarpit = a.Honey.cfg.Tarpit
 	}
 
+	appVersion, buildVersion := a.instanceVersion()
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	heapMb := round1(float64(mem.HeapAlloc) / 1048576)
+	allocMb := round1(float64(mem.Alloc) / 1048576)
+	sysMb := round1(float64(mem.Sys) / 1048576)
+
 	ok(w, map[string]any{
 		"time":          Now(),
 		"uptimeSeconds": int64(time.Since(a.StartedAt).Seconds()),
@@ -146,13 +153,42 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 				}
 				return 0
 			}(),
-			"dataSizeMb":  dataBytes / 1024 / 1024,
-			"dataBytes":   dataBytes,
-			"dataFiles":   dataFiles,
-			"onlineUsers": onlineCount,
+			"dataSizeMb":   dataBytes / 1024 / 1024,
+			"dataBytes":    dataBytes,
+			"dataFiles":    dataFiles,
+			"onlineUsers":  onlineCount,
+			"appVersion":   appVersion,
+			"buildVersion": buildVersion,
+			"goVersion":    runtime.Version(),
+			"osArch":       runtime.GOOS + "/" + runtime.GOARCH,
+			"goroutines":   runtime.NumGoroutine(),
+			"heapMb":       heapMb,
+			"allocMb":      allocMb,
+			"sysMb":        sysMb,
+			"gcCount":      mem.NumGC,
 		},
 		"recentAttacks": recent,
 	})
+}
+
+// instanceVersion 读取前端构建产物 version.json 中的界面版本号与构建版本号。
+func (a *App) instanceVersion() (appVersion, buildVersion string) {
+	root := a.WebRoot
+	if root == "" {
+		root = filepath.Join(a.Dir, "wwwroot")
+	}
+	b, err := os.ReadFile(filepath.Join(root, "version.json"))
+	if err != nil {
+		return "", ""
+	}
+	var v struct {
+		Version    string `json:"version"`
+		AppVersion string `json:"appVersion"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(v.AppVersion), strings.TrimSpace(v.Version)
 }
 
 func round1(v float64) float64 {

@@ -142,17 +142,42 @@ const server = computed(() => overview.value?.server ?? null)
 const users = computed(() => overview.value?.users ?? null)
 const attacks = computed(() => overview.value?.attacks ?? null)
 
+const versionLabel = computed(() => {
+  const s = server.value
+  if (!s) return '—'
+  if (s.appVersion) return `v${s.appVersion}`
+  if (s.buildVersion) {
+    const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(s.buildVersion)
+    return m ? `${m[1]} ${m[2]}` : s.buildVersion
+  }
+  return '—'
+})
+
+const buildLabel = computed(() => {
+  const b = server.value?.buildVersion ?? ''
+  if (!b) return '—'
+  return b.length > 30 ? `${b.slice(0, 29)}…` : b
+})
+
 const serverRows = computed(() => {
   const s = server.value
   if (!s) return []
   return [
     { label: t('overview.server.uptime'), value: fmtUptime(overview.value?.uptimeSeconds) },
+    { label: t('overview.server.version'), value: versionLabel.value },
+    { label: t('overview.server.build'), value: buildLabel.value },
     { label: t('overview.server.cpu'), value: `${fmtPercent(s.cpuPercent)} · ${s.numCpu} CPU` },
     { label: t('overview.server.mem'), value: t('overview.server.memUsed', { used: fmtMb(s.sysMemUsedMb), total: fmtMb(s.sysMemTotalMb) }) },
     { label: t('overview.server.disk'), value: t('overview.server.diskUsed', { used: fmtMb((s.diskTotalMb ?? 0) - (s.diskFreeMb ?? 0)), total: fmtMb(s.diskTotalMb), free: fmtMb(s.diskFreeMb) }) },
     { label: t('overview.server.dataSize'), value: fmtMb(s.dataSizeMb) },
     { label: t('overview.server.dataFiles'), value: fmtNum(s.dataFiles) },
     { label: t('overview.server.onlineUsers'), value: fmtNum(s.onlineUsers) },
+    { label: t('overview.server.goroutines'), value: fmtNum(s.goroutines) },
+    { label: t('overview.server.heap'), value: `${fmtMb(s.heapMb)} · ${t('overview.server.alloc')} ${fmtMb(s.allocMb)}` },
+    { label: t('overview.server.sys'), value: fmtMb(s.sysMb) },
+    { label: t('overview.server.gc'), value: fmtNum(s.gcCount) },
+    { label: t('overview.server.goVersion'), value: s.goVersion || '—' },
+    { label: t('overview.server.osArch'), value: s.osArch || '—' },
   ]
 })
 
@@ -282,7 +307,7 @@ function pctRatio (n: number | undefined | null): number {
             <v-card-text>
               <div class="d-flex align-center justify-space-between mb-2">
                 <span class="text-body-2 text-medium-emphasis">{{ t('overview.kpi.runtime') }}</span>
-                <span class="text-subtitle-1 font-weight-medium">{{ server.numCpu }} CPU</span>
+                <span class="text-subtitle-1 font-weight-medium">{{ versionLabel }}</span>
               </div>
               <div class="text-caption text-medium-emphasis">{{ t('overview.kpi.runtimeSub', { uptime: fmtUptime(overview.uptimeSeconds) }) }}</div>
             </v-card-text>

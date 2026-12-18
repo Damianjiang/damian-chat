@@ -64,6 +64,7 @@
   import { directionTransition, navMotion } from '@/lib/navigationMotion'
   import { clearTokens, getAccessToken } from '@/lib/api'
   import { dismissSecurityAlert, securityAlertState } from '@/lib/securityAlert'
+  import { siteName } from '@/lib/site'
   import { readNotifyPrefs } from '@/lib/browserNotify'
   import { requestNotificationPermission } from '@/lib/permissions'
   import { watchSystemTheme } from '@/lib/theme'
@@ -79,10 +80,15 @@
 
   const { current: vuetifyLocale } = useLocale()
   const langStore = useLanguageStore()
+  function applyDocTitle (lang: string) {
+    const fallback = lang === 'en' ? 'Damian Chat' : '大面聊天'
+    document.title = siteName.value || fallback
+  }
   watch(() => langStore.lang, lang => {
     vuetifyLocale.value = lang === 'zh' ? 'zhHans' : lang === 'zhHant' ? 'zhHant' : 'en'
-    document.title = lang === 'en' ? 'Damian Chat' : '大面聊天'
+    applyDocTitle(lang)
   }, { immediate: true })
+  watch(siteName, () => applyDocTitle(langStore.lang))
 
   function readConfirmed (): boolean {
     try {

@@ -5,9 +5,12 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"math"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,8 +124,113 @@ type firewallState struct {
 	dailyBlocked map[string]int
 	dailyBanned  map[string]int
 
+	// 统计持久化：重启后累计拦截 / 封禁数据不归零
+	statsPath  string
+	statsDirty bool
+	statsTimer *time.Timer
+
 	// lastCleanup 清理节流（Unix 秒），避免每个请求结束后都抢一次锁做空清理。
 	lastCleanup atomic.Int64
+}
+
+type fwStatsFile struct {
+	BlockedTotal int64          `json:"blockedTotal"`
+	BanTotal     int64          `json:"banTotal"`
+	DailyBlocked map[string]int `json:"dailyBlocked"`
+	DailyBanned  map[string]int `json:"dailyBanned"`
+}
+
+func (st *firewallState) loadStats() {
+	if st.statsPath == "" {
+		return
+	}
+	b, err := os.ReadFile(st.statsPath)
+	if err != nil {
+		return
+	}
+	var f fwStatsFile
+	if json.Unmarshal(b, &f) != nil {
+		return
+	}
+	st.mu.Lock()
+	if f.BlockedTotal > st.blockedTotal {
+		st.blockedTotal = f.BlockedTotal
+	}
+	if f.BanTotal > st.banTotal {
+		st.banTotal = f.BanTotal
+	}
+	for k, v := range f.DailyBlocked {
+		if v > st.dailyBlocked[k] {
+			st.dailyBlocked[k] = v
+		}
+	}
+	for k, v := range f.DailyBanned {
+		if v > st.dailyBanned[k] {
+			st.dailyBanned[k] = v
+		}
+	}
+	st.mu.Unlock()
+}
+
+func (st *firewallState) scheduleStatsSaveLocked() {
+	st.statsDirty = true
+	if st.statsPath == "" || st.statsTimer != nil {
+		return
+	}
+	st.statsTimer = time.AfterFunc(2*time.Second, func() {
+		st.SaveNow()
+	})
+}
+
+// SaveNow 把累计拦截 / 封禁统计写入磁盘（服务关闭、后台维护与定时落盘时调用）。
+func (st *firewallState) SaveNow() {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	if st.statsPath == "" {
+		st.mu.Unlock()
+		return
+	}
+	if st.statsTimer != nil {
+		st.statsTimer.Stop()
+		st.statsTimer = nil
+	}
+	if !st.statsDirty {
+		st.mu.Unlock()
+		return
+	}
+	st.statsDirty = false
+	f := fwStatsFile{
+		BlockedTotal: st.blockedTotal,
+		BanTotal:     st.banTotal,
+		DailyBlocked: make(map[string]int, len(st.dailyBlocked)),
+		DailyBanned:  make(map[string]int, len(st.dailyBanned)),
+	}
+	for k, v := range st.dailyBlocked {
+		f.DailyBlocked[k] = v
+	}
+	for k, v := range st.dailyBanned {
+		f.DailyBanned[k] = v
+	}
+	st.mu.Unlock()
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := writeFileAtomic(st.statsPath, b); err == nil {
+		restrictToOwner(st.statsPath)
+	}
+}
+
+// noteBan 记录一次由蜜罐等外部机制触发的封禁。
+func (st *firewallState) noteBan(now time.Time) {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	st.countBannedLocked(now)
+	st.mu.Unlock()
 }
 
 func (st *firewallState) countBlockedLocked(now time.Time) {
@@ -138,6 +246,7 @@ func (st *firewallState) countBlockedLocked(now time.Time) {
 			}
 		}
 	}
+	st.scheduleStatsSaveLocked()
 }
 
 func (st *firewallState) countBannedLocked(now time.Time) {
@@ -153,6 +262,7 @@ func (st *firewallState) countBannedLocked(now time.Time) {
 			}
 		}
 	}
+	st.scheduleStatsSaveLocked()
 }
 
 func (st *firewallState) snapshot(now time.Time) map[string]any {
@@ -221,7 +331,9 @@ func mwTrafficFirewall(app *App, next http.Handler) http.Handler {
 		lastActive:    map[string]time.Time{},
 		dailyBlocked:  map[string]int{},
 		dailyBanned:   map[string]int{},
+		statsPath:     filepath.Join(dataDir(), "fw_stats.json"),
 	}
+	st.loadStats()
 	app.FW = st
 	envGlobalRPM := envInt("WX_GLOBAL_RPM", 0)
 	envGlobalConc := envInt("WX_GLOBAL_MAX_CONCURRENT", 0)
@@ -590,9 +702,9 @@ var honeyFW = &honeyFirewallState{
 	bannedUntil: map[string]time.Time{},
 }
 
-func (s *honeyFirewallState) recordHoneyHit(ip string, sec *SecuritySettings) {
+func (s *honeyFirewallState) recordHoneyHit(ip string, sec *SecuritySettings) bool {
 	if ip == "" || sec == nil {
-		return
+		return false
 	}
 	now := time.Now().UTC()
 	s.mu.Lock()
@@ -607,10 +719,15 @@ func (s *honeyFirewallState) recordHoneyHit(ip string, sec *SecuritySettings) {
 	threshold := max(10, sec.FwBanThreshold)
 	if h.Count >= threshold {
 		banEnd := now.Add(time.Duration(max(1, sec.FwBanMinutes)) * time.Minute)
+		newBan := false
 		if old, ok := s.bannedUntil[ip]; !ok || old.Before(banEnd) {
+			newBan = !ok || !old.After(now)
 			s.bannedUntil[ip] = banEnd
 		}
 		delete(s.hits, ip)
+		if newBan {
+			return true
+		}
 	}
 	if len(s.hits) > 10000 {
 		for k, v := range s.hits {
@@ -619,6 +736,7 @@ func (s *honeyFirewallState) recordHoneyHit(ip string, sec *SecuritySettings) {
 			}
 		}
 	}
+	return false
 }
 
 func (s *honeyFirewallState) isBanned(ip string, now time.Time) bool {
@@ -1138,9 +1256,19 @@ func mwHoneypot(app *App, next http.Handler) http.Handler {
 		path := r.URL.Path
 
 		// 蜜罐命中计入防火墙累计（达阈值自动封禁，避免"只回假响应不记罚"被平凡绕过）。
-		honeyFW.recordHoneyHit(ip, app.Sec)
+		if honeyFW.recordHoneyHit(ip, app.Sec) {
+			app.FW.noteBan(time.Now().UTC())
+			app.Log.Write("firewall", map[string]any{
+				"ts":      Now(),
+				"ip":      ip,
+				"reason":  "honeypot-ban",
+				"minutes": app.Sec.FwBanMinutes,
+			})
+		}
 		if sk := ipSubnetKey(ip); sk != "" {
-			honeyFW.recordHoneyHit("net:"+sk, app.Sec)
+			if honeyFW.recordHoneyHit("net:"+sk, app.Sec) {
+				app.FW.noteBan(time.Now().UTC())
+			}
 		}
 
 		// tarpit 拖延：服务内部按 IP 自维护「首击快、逐次 +2~6s、封顶 MaxDelaySec」。并发槽已满时跳过睡眠，快速回假响应，不占连接（防 tarpit 被当成 DoS 放大器）。

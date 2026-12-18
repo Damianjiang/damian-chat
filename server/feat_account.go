@@ -249,19 +249,12 @@ func (a *App) handleChangeWxId(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	for _, x := range a.Store.Users {
-		if x.Id != me && strings.EqualFold(x.WxId, wxId) {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "该大面号已被使用"})
-			a.Store.Unlock()
-			return
-		}
-	}
-	for _, x := range a.Store.Users {
-		if x.Id != me && (strings.EqualFold(x.Phone, wxId) || strings.EqualFold(x.Email, wxId)) {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "该大面号不可用"})
-			a.Store.Unlock()
-			return
-		}
+	// 大面号不得与任何其它用户的 大面号 / 注册账号 / 绑定邮箱 重名（不区分大小写），
+	// 校验与写入在同一把锁内完成，避免并发提交互相覆盖。
+	if msg := a.Store.wxIdConflictLocked(wxId, me); msg != "" {
+		a.Store.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]any{"error": localizeMessage(writerLang(w), msg)})
+		return
 	}
 
 	u.WxId = wxId
@@ -362,22 +355,29 @@ func (a *App) handleBindEmail(w http.ResponseWriter, r *http.Request) {
 	delete(bindPwdFails, me)
 	bindPwdFailsMu.Unlock()
 
+	// 先检查邮箱是否可用，再校验验证码，避免邮箱冲突时白白消耗验证码
+	a.Store.Lock()
+	conflict := a.Store.identifierConflictLocked("", email, me)
+	a.Store.Unlock()
+	if conflict != "" {
+		fail(w, http.StatusConflict, conflict)
+		return
+	}
 	if codeErr := a.EmailCodes.Verify(email, req.Code, "bind"); codeErr != "" {
 		fail(w, http.StatusBadRequest, codeErr)
 		return
 	}
 
 	a.Store.Lock()
-	taken := false
-	for _, x := range a.Store.Users {
-		if x.Email == email {
-			taken = true
-			break
-		}
-	}
-	if taken {
+	u = a.Store.Users[me]
+	if u == nil {
 		a.Store.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "该邮箱已被其他账号绑定"})
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if conflict := a.Store.identifierConflictLocked("", email, me); conflict != "" {
+		a.Store.Unlock()
+		fail(w, http.StatusConflict, conflict)
 		return
 	}
 	u.Email = email

@@ -34,6 +34,8 @@ type adminSecurityUpdate struct {
 	ClearPass              *bool
 	SmtpFrom               *string
 	SmtpSsl                *bool
+	SiteName               *string
+	EmailIPDailyLimit      *int
 }
 
 func (a *App) securityBody() map[string]any {
@@ -61,6 +63,8 @@ func (a *App) securityBody() map[string]any {
 		"smtpFrom":               s.SmtpFrom,
 		"smtpSsl":                s.SmtpSsl,
 		"hasPass":                s.SmtpPass != "",
+		"siteName":               s.SiteName,
+		"emailIpDailyLimit":      s.EmailIPDailyLimit,
 		"file":                   filepath.Base(securityFilePath()),
 	}
 }
@@ -76,7 +80,9 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s := a.Sec
+	// 先在副本上修改、校验并写入磁盘，成功后再替换内存设置；
+	// 任何一步失败都不会留下“仅内存生效、重启就丢”的半保存状态。
+	next := a.Sec.editCopy()
 
 	if req.RegisterKey != nil {
 		key := strings.TrimSpace(*req.RegisterKey)
@@ -85,116 +91,125 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(key) > 0 {
-			s.RegisterKey = key
+			next.RegisterKey = key
 		} else if req.ClearRegisterKey != nil && *req.ClearRegisterKey {
-			s.RegisterKey = ""
+			next.RegisterKey = ""
 		}
 	} else if req.ClearRegisterKey != nil && *req.ClearRegisterKey {
-		s.RegisterKey = ""
+		next.RegisterKey = ""
 	}
 	// 人机验证为强制安全项：任何情况下不能关闭（传 false 直接拒绝，防止绕过）
 	if (req.EnableCaptcha != nil && !*req.EnableCaptcha) || (req.EnableSlider != nil && !*req.EnableSlider) {
 		fail(w, http.StatusBadRequest, "人机验证为强制安全项，不能关闭")
 		return
 	}
-	s.EnableCaptcha = true
-	s.EnableSlider = true
-	// 关键安全参数做安全下界/上界钳制，防止被改成极端值绕过限流/锁定
+	next.EnableCaptcha = true
+	next.EnableSlider = true
 	if req.MaxLoginAttempts != nil {
-		s.MaxLoginAttempts = clampInt(*req.MaxLoginAttempts, 3, 20)
+		next.MaxLoginAttempts = *req.MaxLoginAttempts
 	}
 	if req.LockoutMinutes != nil {
-		s.LockoutMinutes = clampInt(*req.LockoutMinutes, 1, 1440)
+		next.LockoutMinutes = *req.LockoutMinutes
 	}
 	if req.AuthPerMinute != nil {
-		s.AuthPerMinute = clampInt(*req.AuthPerMinute, 5, 300)
+		next.AuthPerMinute = *req.AuthPerMinute
 	}
 	if req.ApiPerMinute != nil {
-		s.ApiPerMinute = clampInt(*req.ApiPerMinute, 10, 10000)
+		next.ApiPerMinute = *req.ApiPerMinute
 	}
 	if req.FwRequestsPerMinute != nil {
-		s.FwRequestsPerMinute = clampInt(*req.FwRequestsPerMinute, 100, 1_000_000)
+		next.FwRequestsPerMinute = *req.FwRequestsPerMinute
 	}
-	if req.FwMaxConcurrent != nil && *req.FwMaxConcurrent >= 2 && *req.FwMaxConcurrent < 100000 {
-		s.FwMaxConcurrent = *req.FwMaxConcurrent
+	if req.FwMaxConcurrent != nil {
+		next.FwMaxConcurrent = *req.FwMaxConcurrent
 	}
-	if req.FwBytesPerMinute != nil && *req.FwBytesPerMinute >= 1_048_576 && *req.FwBytesPerMinute < 1_073_741_824_000 {
-		s.FwBytesPerMinute = *req.FwBytesPerMinute
+	if req.FwBytesPerMinute != nil {
+		next.FwBytesPerMinute = *req.FwBytesPerMinute
 	}
 	if req.FwBanThreshold != nil {
-		s.FwBanThreshold = clampInt(*req.FwBanThreshold, 10, 10000)
+		next.FwBanThreshold = *req.FwBanThreshold
 	}
 	if req.FwBanMinutes != nil {
-		s.FwBanMinutes = clampInt(*req.FwBanMinutes, 1, 10080)
+		next.FwBanMinutes = *req.FwBanMinutes
 	}
 	if req.FloodMessagesPerMinute != nil {
-		s.FloodMessagesPerMinute = clampInt(*req.FloodMessagesPerMinute, 1, 100_000)
+		next.FloodMessagesPerMinute = *req.FloodMessagesPerMinute
 	}
 	if req.RegisterMode != nil && (*req.RegisterMode == "direct" || *req.RegisterMode == "email") {
-		s.RegisterMode = *req.RegisterMode
+		next.RegisterMode = *req.RegisterMode
 	}
 	if req.BlockTempEmail != nil {
-		s.BlockTempEmail = *req.BlockTempEmail
+		next.BlockTempEmail = *req.BlockTempEmail
 	}
 	if req.WxIdChangeCooldownDays != nil {
-		s.WxIdChangeCooldownDays = clampInt(*req.WxIdChangeCooldownDays, 0, 3650)
+		next.WxIdChangeCooldownDays = *req.WxIdChangeCooldownDays
 	}
 	if req.SmtpHost != nil {
-		s.SmtpHost = strings.TrimSpace(*req.SmtpHost)
+		next.SmtpHost = strings.TrimSpace(*req.SmtpHost)
 	}
 	if req.SmtpPort != nil && *req.SmtpPort >= 1 && *req.SmtpPort <= 65535 {
-		s.SmtpPort = *req.SmtpPort
+		next.SmtpPort = *req.SmtpPort
 	}
 	if req.SmtpPass != nil && len(*req.SmtpPass) > 256 {
 		fail(w, http.StatusBadRequest, "SMTP 授权码过长")
 		return
 	}
 	if req.ClearPass != nil && *req.ClearPass {
-		s.SmtpPass = ""
+		next.SmtpPass = ""
 	} else if req.SmtpPass != nil {
 		if pass := strings.TrimSpace(*req.SmtpPass); pass != "" {
-			s.SmtpPass = pass
+			next.SmtpPass = pass
 		}
 	}
 	if req.SmtpFrom != nil {
-		s.SmtpFrom = strings.TrimSpace(*req.SmtpFrom)
+		next.SmtpFrom = strings.TrimSpace(*req.SmtpFrom)
 	}
 	if req.SmtpSsl != nil {
-		s.SmtpSsl = *req.SmtpSsl
+		next.SmtpSsl = *req.SmtpSsl
+	}
+	if req.SiteName != nil {
+		next.SiteName = *req.SiteName
+	}
+	if req.EmailIPDailyLimit != nil {
+		next.EmailIPDailyLimit = *req.EmailIPDailyLimit
 	}
 	if req.SmtpUser != nil {
-		s.SmtpUser = strings.TrimSpace(*req.SmtpUser)
-		if s.SmtpUser != "" {
-			if len(s.SmtpUser) > 254 || !validEmail(s.SmtpUser) {
+		next.SmtpUser = strings.TrimSpace(*req.SmtpUser)
+		if next.SmtpUser != "" {
+			if len(next.SmtpUser) > 254 || !validEmail(next.SmtpUser) {
 				fail(w, http.StatusBadRequest, "请输入正确的 QQ 邮箱地址")
 				return
 			}
-			if isQQMailbox(s.SmtpUser) {
+			if isQQMailbox(next.SmtpUser) {
 				// QQ / Foxmail 邮箱固定走 smtp.qq.com:465 SSL，发件人必须是邮箱本身
-				s.SmtpHost = "smtp.qq.com"
-				s.SmtpPort = 465
-				s.SmtpSsl = true
-				s.SmtpFrom = s.SmtpUser
-			} else if strings.TrimSpace(s.SmtpHost) == "" {
+				next.SmtpHost = "smtp.qq.com"
+				next.SmtpPort = 465
+				next.SmtpSsl = true
+				next.SmtpFrom = next.SmtpUser
+			} else if strings.TrimSpace(next.SmtpHost) == "" {
 				fail(w, http.StatusBadRequest, "邮件服务目前仅支持 QQ 邮箱（@qq.com / @foxmail.com）")
 				return
 			}
 		} else {
-			s.SmtpHost = ""
-			s.SmtpFrom = ""
+			next.SmtpHost = ""
+			next.SmtpFrom = ""
 		}
 	}
-	for _, v := range []string{s.SmtpHost, s.SmtpUser, s.SmtpPass, s.SmtpFrom} {
+	for _, v := range []string{next.SmtpHost, next.SmtpUser, next.SmtpPass, next.SmtpFrom} {
 		if strings.ContainsAny(v, "\r\n") {
 			fail(w, http.StatusBadRequest, "邮件配置包含非法字符")
 			return
 		}
 	}
 
-	if err := s.Save(); err != nil {
+	// 与启动加载共用同一套默认值和上下界，保证写入磁盘的值在重启后原样生效。
+	next.normalizeInPlace()
+
+	if err := next.Save(); err != nil {
 		fail(w, http.StatusInternalServerError, "安全设置保存失败，请检查 Data/config 目录写入权限")
 		return
 	}
+	a.Sec.ApplyFrom(next)
 	a.Log.Write("auth", map[string]any{
 		"ts":     Now(),
 		"result": "admin-security-updated",

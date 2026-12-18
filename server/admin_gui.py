@@ -198,6 +198,8 @@ if IS_WINDOWS:
         kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
         kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
         kernel32.TerminateProcess.restype = wintypes.BOOL
+        kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
 
         WIN32_OK = True
     except Exception:
@@ -696,6 +698,66 @@ def _request_shutdown(admin_port, token, timeout=2.5):
             return None
         return False
 
+def _read_persisted_shutdown_token():
+    """读取后端写入 Data/shutdown.token 的停服令牌（用于优雅停止外部实例）。"""
+    for name in ("Data", "data"):
+        p = BASE_DIR / name / "shutdown.token"
+        try:
+            if p.exists():
+                tok = p.read_text(encoding="utf-8", errors="ignore").strip()
+                if len(tok) >= 16:
+                    return tok
+        except Exception:
+            pass
+    return ""
+
+def _try_graceful_shutdown(admin_port, local_token, timeout=2.5):
+    """依次尝试本地令牌与 Data/shutdown.token 文件令牌请求后端优雅停止。"""
+    if not admin_port:
+        return False
+    tried = []
+    for tok in (local_token, _read_persisted_shutdown_token()):
+        if not tok or tok in tried:
+            continue
+        tried.append(tok)
+        res = _request_shutdown(int(admin_port), tok, timeout=timeout)
+        if res is True or res is None:
+            return res
+    return False
+
+def _pid_alive(pid):
+    try:
+        pid = int(pid)
+    except Exception:
+        return False
+    if IS_WINDOWS and WIN32_OK:
+        handle = None
+        try:
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not handle:
+                return False
+            code = wintypes.DWORD(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == 259  # STILL_ACTIVE
+        except Exception:
+            return False
+        finally:
+            if handle:
+                try:
+                    kernel32.CloseHandle(handle)
+                except Exception:
+                    pass
+    return _proc_info(pid) is not None
+
+def _wait_pid_gone(pid, timeout=8.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.15)
+    return not _pid_alive(pid)
+
 def _clean_child_env():
     """子进程干净环境：剔除宿主可能继承的 WX_* 与 JWT_SECRET 覆盖项。
 
@@ -1084,7 +1146,7 @@ class AdminApp:
         self.pid_var = tk.StringVar(value="-")
         self.tip_var = tk.StringVar(value="尚未启动")
         self.hint_var = tk.StringVar(
-            value="关闭窗口后程序将最小化到系统托盘继续运行，服务不受影响；右键托盘图标可退出。"
+            value="关闭窗口后程序将最小化到系统托盘继续运行，服务不受影响；右键托盘图标可退出（退出时会同时停止服务）。"
         )
         self.admin_status_var = tk.StringVar(value="读取中…")
         self.admin_user_var = tk.StringVar(value="")
@@ -1787,7 +1849,7 @@ class AdminApp:
                 return True, ""
         except Exception:
             return True, ""
-        req_res = _request_shutdown(int(admin_port), self.token) if admin_port else False
+        req_res = _try_graceful_shutdown(admin_port, self.token) if admin_port else False
         if req_res is True or req_res is None:
             # True：服务端已确认；None：请求已送达但连接先断（服务端可能正在退出）。两种情况都先给 Go 一个等待在途请求 + SQLite 收尾退出的窗口，超时再走强制停止。
             if _wait_proc(proc, 8.0):
@@ -1824,9 +1886,9 @@ class AdminApp:
             pass
 
         ok_all = True
+        admin_port = self.active_ports[1] if self.active_ports else self.cfg.get("adminPort")
         proc = self.proc
         if proc is not None:
-            admin_port = self.active_ports[1] if self.active_ports else self.cfg.get("adminPort")
             ok, note = self._stop_owned_blocking(proc, admin_port)
             if note:
                 notes.append(note)
@@ -1847,7 +1909,14 @@ class AdminApp:
                         continue
                     visited.add(pid)
                     if _is_project_wechatweb(pid):
-                        if _force_kill_pid(pid):
+                        # 先尝试优雅停止（触发后端把待落盘数据写入 SQLite 并 checkpoint），失败再强杀
+                        res = _try_graceful_shutdown(admin_port, self.token) if admin_port else False
+                        stopped = False
+                        if res is True or res is None:
+                            stopped = _wait_pid_gone(pid, 8.0)
+                        if stopped:
+                            killed.append("PID %d（端口 %d，已优雅停止）" % (pid, port))
+                        elif _force_kill_pid(pid):
                             killed.append("PID %d（端口 %d）" % (pid, port))
                         else:
                             skipped.append("PID %d 无法结束" % pid)
@@ -1940,7 +2009,7 @@ class AdminApp:
         elif name == "tray_ready":
             self.tray_available = True
             self.hint_var.set(
-                "关闭窗口后程序将最小化到系统托盘继续运行，服务不受影响；右键托盘图标可退出。"
+                "关闭窗口后程序将最小化到系统托盘继续运行，服务不受影响；右键托盘图标可退出（退出时会同时停止服务）。"
             )
             if self._ui_running:
                 ports = self.active_ports or (self.cfg["userPort"], self.cfg["adminPort"])
@@ -1951,7 +2020,7 @@ class AdminApp:
             self.tray_available = False
             self._tray_error = str(item[1] if len(item) > 1 else "")
             self.hint_var.set(
-                "系统托盘不可用：关闭窗口时将询问是否退出管理面板并停止服务。"
+                "系统托盘不可用：关闭窗口时将自动停止服务并退出管理面板。"
             )
         elif name == "start_done":
             self.busy = None
@@ -2034,7 +2103,12 @@ class AdminApp:
         if self._exit_pending_stop:
             self._exit_pending_stop = False
             self._update_controls()
-            self._finalize_exit()
+            if ok:
+                self._finalize_exit()
+            else:
+                # 停止失败时不退出，避免服务残留在后台无法控制
+                self._show_window()
+                messagebox.showwarning("停止服务失败", "未能停止服务，管理面板保持打开。\n%s" % message, parent=self.root)
             return
         if ok:
             self._set_status("已停止", "stopped")
@@ -2247,7 +2321,7 @@ class AdminApp:
         self.request_exit()
 
     def request_exit(self):
-        """退出管理面板（托盘菜单“退出”或无托盘时的关闭按钮）。"""
+        """退出管理面板（托盘菜单“退出”或无托盘时的关闭按钮）：始终先停止服务再退出。"""
         if self._exit_pending_stop:
             return
         if self.busy is not None:
@@ -2259,22 +2333,9 @@ class AdminApp:
         if not self.is_running():
             self._finalize_exit()
             return
-        self._show_window()
-        ans = messagebox.askyesnocancel(
-            "退出管理面板",
-            "Go 服务正在运行。\n\n"
-            "【是】停止服务并退出\n"
-            "【否】服务继续在后台运行，仅退出管理面板\n"
-            "【取消】返回",
-            parent=self.root,
-        )
-        if ans is None:
-            return
-        if ans:
-            self._exit_pending_stop = True
-            self.stop_service()
-        else:
-            self._finalize_exit(keep_server=True)
+        # 托盘退出必须连同后端服务一起停止，避免服务脱离管理端在后台失去控制
+        self._exit_pending_stop = True
+        self.stop_service()
 
     def _finalize_exit(self, keep_server=False):
         self._alive = False

@@ -88,32 +88,13 @@
               <v-img src="/icon-192.png" alt="Damian Chat" cover />
             </v-avatar>
             <div>
-              <div class="text-h6 font-weight-medium">{{ t('login.brand') }}</div>
+              <div class="text-h6 font-weight-medium">{{ siteName || t('login.brand') }}</div>
               <div class="text-body-2 text-medium-emphasis">{{ t('login.brand.sub') }}</div>
             </div>
           </div>
 
           <v-window v-model="tab">
             <v-window-item value="login">
-              <div class="d-flex ga-2 mb-3">
-                <v-btn
-                  class="flex-grow-1"
-                  size="small"
-                  color="primary"
-                  :variant="loginMethod === 'password' ? 'flat' : 'tonal'"
-                  @click="setLoginMethod('password')"
-                >{{ t('login.method.password') }}</v-btn>
-                <v-btn
-                  class="flex-grow-1"
-                  size="small"
-                  color="primary"
-                  :disabled="!smtpReady"
-                  :variant="loginMethod === 'email' ? 'flat' : 'tonal'"
-                  @click="setLoginMethod('email')"
-                >{{ t('login.method.email') }}</v-btn>
-              </div>
-              <div v-if="policyLoaded && !smtpReady" class="text-caption text-medium-emphasis mb-2">{{ t('login.email.unavailable') }}</div>
-
               <v-fade-transition mode="out-in">
                 <div v-if="loginMethod === 'password'" key="password">
                   <v-text-field
@@ -342,7 +323,21 @@
           </v-alert>
 
           <div class="text-center mt-4">
-            <v-btn v-if="tab === 'login'" variant="text" size="small" :disabled="!(policyLoaded && registerOpen)" @click="switchTab('register')">{{ t('login.no.account') }}</v-btn>
+            <template v-if="tab === 'login'">
+              <div v-if="policyLoaded && !smtpReady" class="text-caption text-medium-emphasis mb-1">{{ t('login.email.unavailable') }}</div>
+              <div v-if="smtpReady" class="mb-1">
+                <v-btn
+                  class="login-method-link"
+                  color="primary"
+                  density="compact"
+                  :ripple="false"
+                  size="small"
+                  variant="text"
+                  @click="setLoginMethod(loginMethod === 'password' ? 'email' : 'password')"
+                >{{ loginMethod === 'password' ? t('login.method.email') : t('login.method.password') }}</v-btn>
+              </div>
+              <v-btn variant="text" size="small" :disabled="!(policyLoaded && registerOpen)" @click="switchTab('register')">{{ t('login.no.account') }}</v-btn>
+            </template>
             <v-btn v-else variant="text" size="small" @click="switchTab('login')">{{ t('login.has.account') }}</v-btn>
           </div>
           <p class="text-caption text-medium-emphasis text-center mt-2 mb-0">{{ t('login.help') }}</p>
@@ -364,6 +359,7 @@
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
   import { resolveDark } from '@/lib/theme'
+import { setSiteName, siteName } from '@/lib/site'
   import { APP_VERSION } from '@/lib/version'
   import { useAuthStore } from '@/stores/auth'
   import { useContactsStore } from '@/stores/contacts'
@@ -527,6 +523,7 @@
       registerOpen.value = !!res.data.registerOpen
       smtpReady.value = !!res.data.smtpReady
       registerMode.value = res.data.registerMode || 'direct'
+      if (res.data.siteName) setSiteName(res.data.siteName)
       if (!smtpReady.value && loginMethod.value === 'email') loginMethod.value = 'password'
       policyLoaded.value = true
       if (captchaRequired.value) await refreshCaptcha()
@@ -833,5 +830,13 @@
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior-y: contain;
+}
+.login-method-link {
+  font-size: 12px;
+  letter-spacing: 0;
+  min-height: 24px;
+  height: auto;
+  padding: 0 8px;
+  text-transform: none;
 }
 </style>

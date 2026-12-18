@@ -52,20 +52,23 @@ func (a *App) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	passwordHash := HashPassword(pwd)
 
 	a.Store.Lock()
-	for _, u := range a.Store.Users {
-		if u.Phone == account {
-			a.Store.Unlock()
-			fail(w, http.StatusConflict, "该账号已存在")
-			return
-		}
+	// 账号 / 大面号 / 邮箱 全字段不区分大小写查重，避免后台建号与现有身份撞车
+	if msg := a.Store.identifierConflictLocked(account, "", ""); msg != "" {
+		a.Store.Unlock()
+		fail(w, http.StatusConflict, msg)
+		return
 	}
 	user := &User{
-		Id:         "u-" + randHex(12),
-		Phone:      account,
-		Password:   passwordHash,
-		Nickname:   account,
-		WxId:       a.Store.GenerateUniqueWxIdLocked(),
-		WxIdCustom: true,
+		Id:           "u-" + randHex(12),
+		Phone:        account,
+		Password:     passwordHash,
+		Nickname:     account,
+		WxId:         a.Store.GenerateUniqueWxIdLocked(),
+		WxIdCustom:   true,
+		WxIdPrompted: true,
+		Privacy:      map[string]bool{},
+		Gender:       "unknown",
+		CreatedAt:    Now(),
 	}
 	if nickOk {
 		user.Nickname = nickname

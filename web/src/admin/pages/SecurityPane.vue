@@ -38,6 +38,8 @@ const form = reactive<SecurityForm>({
   smtpFrom: '',
   smtpSsl: true,
   hasPass: false,
+  siteName: '大面聊天',
+  emailIpDailyLimit: 5,
   file: '',
   smtpPass: '',
 })
@@ -90,6 +92,8 @@ function serialize (): string {
     smtpSsl: form.smtpSsl,
     smtpPass: form.smtpPass,
     clearPass: clearPass.value,
+    siteName: form.siteName.trim(),
+    emailIpDailyLimit: Number(form.emailIpDailyLimit),
   })
 }
 
@@ -156,6 +160,8 @@ async function save (): Promise<boolean> {
       smtpUser: form.smtpUser.trim(),
       smtpFrom: form.smtpFrom.trim(),
       smtpSsl: form.smtpSsl,
+      siteName: form.siteName.trim(),
+      emailIpDailyLimit: Number(form.emailIpDailyLimit),
     }
     if (clearRegisterKey.value) {
       payload.clearRegisterKey = true
@@ -198,9 +204,34 @@ onMounted(() => { void load() })
 
     <template v-else>
       <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.site') }}</v-card-title>
+        <v-card-text>
+          <v-text-field
+            v-model="form.siteName"
+            :label="t('security.siteName')"
+            :hint="t('security.siteNameHint')"
+            persistent-hint
+            maxlength="40"
+            counter="40"
+          />
+        </v-card-text>
+      </v-card>
+
+      <v-card variant="flat" class="mb-4">
         <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.register') }}</v-card-title>
         <v-card-text>
           <v-row dense>
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model.number="form.emailIpDailyLimit"
+                :label="t('security.emailIpDailyLimit')"
+                :hint="t('security.emailIpDailyLimitHint')"
+                persistent-hint
+                type="number"
+                min="1"
+                max="1000"
+              />
+            </v-col>
             <v-col v-if="form.registerMode !== 'email'" cols="12" md="6">
               <v-text-field
                 v-model="registerKey"

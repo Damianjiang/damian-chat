@@ -1,5 +1,6 @@
 import type { Message } from '@/types'
 import { messageSummary } from '@/lib/utils'
+import { siteName } from '@/lib/site'
 
 export interface NotifyPrefs {
   sound: boolean
@@ -29,7 +30,7 @@ export function notifyIncomingMessage (message: Message, title: string): void {
   if (prefs.desktop && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
       const body = messageSummary(message)
-      const n = new Notification(title || '大面聊天', {
+      const n = new Notification(title || siteName.value || '大面聊天', {
         body,
         tag: `wx-conv-${message.conversationId}`,
         renotify: true,

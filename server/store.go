@@ -370,22 +370,6 @@ func (s *DataStore) EndSessionByToken(userId, refreshToken string) {
 	s.EndSession(userId, sid)
 }
 
-func (s *DataStore) CleanLegacyMuteResidue() int {
-	n := 0
-	for _, g := range s.Groups {
-		for i := range g.Members {
-			if g.Members[i].Muted {
-				g.Members[i].Muted = false
-				n++
-			}
-		}
-	}
-	if n > 0 {
-		s.MarkDirty()
-	}
-	return n
-}
-
 func (s *DataStore) SetClearWatermark(conversationId, userId string, at Time) {
 	conv := s.Conversations[conversationId]
 	if conv == nil {
@@ -409,57 +393,114 @@ func (s *DataStore) ClearConversationViewState(conversationId string) {
 	s.MarkDirty()
 }
 
-func (s *DataStore) MigrateWxIdToAccount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n := 0
-	for _, u := range s.Users {
-		u.WxIdPrompted = true
-		if !u.WxIdChangedAt.IsZero() {
-			continue
-		}
-		if u.Phone == "" || strings.Contains(u.Phone, "@") {
-			continue
-		}
-		if !IsAccount(u.Phone) {
-			continue
-		}
-		if u.WxId == u.Phone {
-			continue
-		}
-		taken := false
-		for _, x := range s.Users {
-			if x != u && x.WxId == u.Phone {
-				taken = true
-				break
-			}
-		}
-		if taken {
-			continue
-		}
-		u.WxId = u.Phone
-		u.WxIdCustom = true
-		n++
-	}
-	s.MarkDirty()
-	return n
-}
-
 func (s *DataStore) GenerateUniqueWxIdLocked() string {
 	for i := 0; i < 20; i++ {
 		id := "wx" + newID()[:8]
-		used := false
-		for _, u := range s.Users {
-			if strings.EqualFold(u.WxId, id) {
-				used = true
-				break
-			}
-		}
-		if !used {
+		if !s.identifierTakenByOtherLocked(id, "") {
 			return id
 		}
 	}
 	return "wx" + newID()[:12]
+}
+
+// identifierTakenByOtherLocked 判断候选标识（不区分大小写）是否已被其它用户用作
+// 注册账号（Phone）、绑定邮箱或大面号。excludeUserId 用于排除当前用户自身。
+func (s *DataStore) identifierTakenByOtherLocked(candidate, excludeUserId string) bool {
+	candidate = strings.TrimSpace(candidate)
+	if candidate == "" {
+		return false
+	}
+	for _, u := range s.Users {
+		if u == nil || u.Id == excludeUserId {
+			continue
+		}
+		if strings.EqualFold(u.Phone, candidate) ||
+			strings.EqualFold(u.WxId, candidate) ||
+			(u.Email != "" && strings.EqualFold(u.Email, candidate)) {
+			return true
+		}
+	}
+	return false
+}
+
+// identifierConflictLocked 校验注册账号 / 邮箱是否与其它用户冲突，返回可展示的提示。
+// 所有比较均不区分大小写，避免通过大小写差异注册出可互相顶替的账号。
+func (s *DataStore) identifierConflictLocked(account, email, excludeUserId string) string {
+	account = strings.TrimSpace(account)
+	email = normalizeEmail(email)
+	for _, u := range s.Users {
+		if u == nil || u.Id == excludeUserId {
+			continue
+		}
+		if account != "" {
+			if u.Phone != "" && strings.EqualFold(u.Phone, account) {
+				return "该账号已被注册"
+			}
+			if u.WxId != "" && strings.EqualFold(u.WxId, account) {
+				return "该账号已被用作大面号，请更换账号后重试"
+			}
+			if u.Email != "" && strings.EqualFold(u.Email, account) {
+				return "该账号已被注册"
+			}
+		}
+		if email != "" {
+			if u.Email != "" && strings.EqualFold(u.Email, email) {
+				return "该邮箱已被注册，请直接登录"
+			}
+			if (u.Phone != "" && strings.EqualFold(u.Phone, email)) || (u.WxId != "" && strings.EqualFold(u.WxId, email)) {
+				return "该邮箱不可用，请更换邮箱后重试"
+			}
+		}
+	}
+	return ""
+}
+
+// wxIdConflictLocked 校验大面号是否被其它用户占用（同时禁止与其它用户的登录账号 / 邮箱重名）。
+func (s *DataStore) wxIdConflictLocked(wxId, excludeUserId string) string {
+	for _, x := range s.Users {
+		if x == nil || x.Id == excludeUserId {
+			continue
+		}
+		if x.WxId != "" && strings.EqualFold(x.WxId, wxId) {
+			return "该大面号已被使用"
+		}
+		if (x.Phone != "" && strings.EqualFold(x.Phone, wxId)) || (x.Email != "" && strings.EqualFold(x.Email, wxId)) {
+			return "该大面号不可用"
+		}
+	}
+	return ""
+}
+
+// findUserByLoginAccountLocked 按「注册账号 → 绑定邮箱 → 大面号」顺序查找登录用户，
+// 账号与邮箱匹配不区分大小写；精确匹配的注册账号优先，兼容历史大小写混存数据。
+func (s *DataStore) findUserByLoginAccountLocked(account string) *User {
+	account = strings.TrimSpace(account)
+	if account == "" {
+		return nil
+	}
+	for _, u := range s.Users {
+		if u != nil && u.Phone != "" && u.Phone == account {
+			return u
+		}
+	}
+	for _, u := range s.Users {
+		if u != nil && u.Phone != "" && strings.EqualFold(u.Phone, account) {
+			return u
+		}
+	}
+	if strings.Contains(account, "@") {
+		for _, u := range s.Users {
+			if u != nil && u.Email != "" && strings.EqualFold(u.Email, account) {
+				return u
+			}
+		}
+	}
+	for _, u := range s.Users {
+		if u != nil && u.WxId != "" && strings.EqualFold(u.WxId, account) {
+			return u
+		}
+	}
+	return nil
 }
 
 func (s *DataStore) RegisterUser(account, password string) *User {

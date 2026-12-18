@@ -63,19 +63,10 @@ func main() {
 	app.Hub = NewHub(app)
 	app.AdminAuth = NewAdminAuthService(app)
 
-	app.Store.Lock()
-	mutedCleaned := app.Store.CleanLegacyMuteResidue()
-	app.Store.Unlock()
-	migrated := app.Store.MigrateWxIdToAccount() // 内部自行加锁，勿在持锁状态下调用
-	if mutedCleaned > 0 {
-		fmt.Printf("[迁移] 已清理 %d 条被旧版本误写入的群禁言残留（免打扰字段混写）\n", mutedCleaned)
-	}
-	if migrated > 0 {
-		fmt.Printf("[迁移] 已把 %d 个早期注册用户的大面号改为其注册账号\n", migrated)
-	}
-
+	// 启动时严禁改写任何用户数据：不再执行迁移 / 清理逻辑，加载后原样提供服务。
 	app.SliderBgs.EnsureSeeded()
 	app.Sw.EnsureSeeded()
+	initShutdownToken()
 
 	for _, d := range []string{filepath.Join(wd, "data"), configDir(), filepath.Join(wd, "logs")} {
 		_ = os.MkdirAll(d, 0o700)
@@ -134,9 +125,9 @@ func main() {
 		serveStaticOrSPA(app, w, r)
 	})
 
-	// 中间件管线（由外到内）：安全响应头 → 语言 → CORS → 同源守卫 → 防火墙 → 异常兜底 → 请求体上限 →
+	// 中间件管线（由外到内）：安全响应头 → 蜜罐诱捕 → 语言 → CORS → 同源守卫 → 防火墙 → 异常兜底 → 请求体上限 →
+	// 注意：蜜罐放在防火墙 / 脚本守卫 / 同源守卫之外，保证扫描器用 curl / python 等任意 UA 探测诱饵路径也能命中并记录事件。
 	var h http.Handler = final
-	h = mwHoneypot(app, h)
 	h = mwRequestLogger(app, h)
 	h = mwUserInvalidation(app, h)
 	h = mwApiRateLimit(app, h)
@@ -152,6 +143,7 @@ func main() {
 	h = mwSameOriginGuard(h)
 	h = mwCORS(h)
 	h = mwLang(h)
+	h = mwHoneypot(app, h)
 	h = mwSecurityHeaders(h, true)
 
 	addr := listenAddr()
@@ -214,6 +206,9 @@ func main() {
 		cancel()
 		_ = srv.Close()
 		_ = adminSrv.Close()
+		if app.FW != nil {
+			app.FW.SaveNow()
+		}
 		app.Store.Close()
 	}()
 
@@ -624,6 +619,9 @@ func backgroundMaintenance(app *App) {
 			app.Store.PruneTransient()
 			app.EmailCodes.Prune()
 			app.Slider.Prune()
+			if app.FW != nil {
+				app.FW.SaveNow()
+			}
 			app.Files.CleanupExpired()
 			if time.Since(lastLogPurge) > 24*time.Hour {
 				lastLogPurge = time.Now()

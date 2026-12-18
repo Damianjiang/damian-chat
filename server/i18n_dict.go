@@ -41,6 +41,7 @@ var i18nMessagesHant = map[string]string{
 	"邮箱格式不正确":                     "郵箱格式不正確",
 	"不支持临时邮箱或一次性邮箱，请使用常用邮箱":             "不支援臨時郵箱或一次性郵箱，請使用常用郵箱",
 	"该邮箱获取验证码次数已达上限，请 1 小时后再试":          "該郵箱獲取驗證碼次數已達上限，請 1 小時後再試",
+	"该 IP 今日邮箱验证码次数已达上限，请明日再试":          "該 IP 今日郵箱驗證碼次數已達上限，請明日再試",
 	"邮箱或验证码错误":                        "郵箱或驗證碼錯誤",
 	"请输入正确的 QQ 邮箱地址":                 "請輸入正確的 QQ 郵箱地址",
 	"邮件服务目前仅支持 QQ 邮箱（@qq.com / @foxmail.com）": "郵件服務目前僅支援 QQ 郵箱（@qq.com / @foxmail.com）",
@@ -76,6 +77,8 @@ var i18nMessagesHant = map[string]string{
 	"该账号已被用作大面号，请更换账号后重试":         "該賬號已被用作大面號，請更換賬號後重試",
 	"该账号已被其他账号绑定":                 "該賬號已被其他賬號繫結",
 	"该邮箱已被其他账号绑定":                 "該郵箱已被其他賬號繫結",
+	"该邮箱已被注册，请直接登录":               "該郵箱已被註冊，請直接登入",
+	"该邮箱不可用，请更换邮箱后重试":             "該郵箱不可用，請更換郵箱後重試",
 	"refresh token 无效":            "refresh token 無效",
 	"用户不存在":                       "使用者不存在",
 	"账号已停用":                       "賬號已停用",
@@ -271,7 +274,7 @@ var i18nMessagesHant = map[string]string{
 	"缺少 Sec-WebSocket-Key":            "缺少 Sec-WebSocket-Key",
 	"不支持 WebSocket":                   "不支援 WebSocket",
 	"大面聊天 验证码":                        "大面聊天 驗證碼",
-	"你的验证码是：%s\n10 分钟内有效。若非本人操作请忽略本邮件。\r\n": "你的驗證碼是：%s\n10 分鐘內有效。若非本人操作請忽略本郵件。\r\n",
+	"你的验证码是：%s\n10 分钟内有效。若非本人操作请忽略本邮件。\r\n": "你的驗證碼是：%s\n30 分鐘內有效。若非本人操作請忽略本郵件。\r\n",
 }
 
 var i18nMessagesEn = map[string]string{
@@ -315,6 +318,7 @@ var i18nMessagesEn = map[string]string{
 	"邮箱格式不正确":                     "Invalid email format",
 	"不支持临时邮箱或一次性邮箱，请使用常用邮箱":             "Disposable or temporary email addresses are not supported. Please use a regular email address.",
 	"该邮箱获取验证码次数已达上限，请 1 小时后再试":          "This email has reached the verification code limit. Try again in 1 hour.",
+	"该 IP 今日邮箱验证码次数已达上限，请明日再试":          "This IP has reached today's limit for email verification codes. Please try again tomorrow.",
 	"邮箱或验证码错误":                        "Incorrect email or verification code",
 	"请输入正确的 QQ 邮箱地址":                 "Please enter a valid QQ email address",
 	"邮件服务目前仅支持 QQ 邮箱（@qq.com / @foxmail.com）": "Email service currently supports QQ Mail only (@qq.com / @foxmail.com)",
@@ -350,6 +354,8 @@ var i18nMessagesEn = map[string]string{
 	"该账号已被用作大面号，请更换账号后重试":         "This account is already used as a Damian ID. Please use another account.",
 	"该账号已被其他账号绑定":                 "This email is already linked to another account",
 	"该邮箱已被其他账号绑定":                 "This email is already linked to another account",
+	"该邮箱已被注册，请直接登录":               "This email is already registered. Please sign in directly.",
+	"该邮箱不可用，请更换邮箱后重试":             "This email is unavailable. Please use another email and try again.",
 	"refresh token 无效":            "Invalid refresh token",
 	"用户不存在":                       "User does not exist",
 	"账号已停用":                       "Account disabled",
@@ -545,7 +551,7 @@ var i18nMessagesEn = map[string]string{
 	"缺少 Sec-WebSocket-Key":            "Missing Sec-WebSocket-Key",
 	"不支持 WebSocket":                   "WebSocket is not supported",
 	"大面聊天 验证码":                        "Damian Chat verification code",
-	"你的验证码是：%s\n10 分钟内有效。若非本人操作请忽略本邮件。\r\n": "Your verification code is: %s\nIt is valid for 10 minutes. If you did not request this, please ignore this email.\r\n",
+	"你的验证码是：%s\n10 分钟内有效。若非本人操作请忽略本邮件。\r\n": "Your verification code is: %s\nIt is valid for 30 minutes. If you did not request this, please ignore this email.\r\n",
 }
 
 type i18nTemplate struct {
@@ -581,5 +587,5 @@ var i18nTemplates = []i18nTemplate{
 	{Src: "上传过于频繁，%d 秒后再试", Hant: "上傳過於頻繁，%d 秒後再試", En: "Uploads too frequent. Try again in %d seconds."},
 	{Src: "文件超过大小限制（%s）", Hant: "檔案超過大小限制（%s）", En: "File exceeds the size limit (%s)"},
 	{Src: "存储空间已用完（用户配额 %s / 全站 %s），请清理后重试", Hant: "儲存空間已用完（使用者配額 %s / 全站 %s），請清理後重試", En: "Storage quota reached (user quota %s / site-wide %s). Please free up space and try again."},
-	{Src: "你的验证码是：%s\n10 分钟内有效。若非本人操作请忽略本邮件。\r\n", Hant: "你的驗證碼是：%s\n10 分鐘內有效。若非本人操作請忽略本郵件。\r\n", En: "Your verification code is: %s\nIt is valid for 10 minutes. If you did not request this, please ignore this email.\r\n"},
+	{Src: "你的验证码是：%s\n10 分钟内有效。若非本人操作请忽略本邮件。\r\n", Hant: "你的驗證碼是：%s\n30 分鐘內有效。若非本人操作請忽略本郵件。\r\n", En: "Your verification code is: %s\nIt is valid for 30 minutes. If you did not request this, please ignore this email.\r\n"},
 }

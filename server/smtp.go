@@ -69,13 +69,13 @@ func verificationMailText(lang, code string) (subject, body string) {
 	switch lang {
 	case "zhHant":
 		subject = "大面聊天 驗證碼"
-		body = fmt.Sprintf("你的驗證碼是：%s\r\n10 分鐘內有效。\r\n請勿告訴他人。\r\n如果收件匣沒有收到，請檢查垃圾郵件箱。\r\n若非本人操作請忽略本郵件。\r\n", code)
+		body = fmt.Sprintf("你的驗證碼是：%s\r\n30 分鐘內有效。\r\n請勿告訴他人。\r\n如果收件匣沒有收到，請檢查垃圾郵件箱。\r\n若非本人操作請忽略本郵件。\r\n", code)
 	case "en":
 		subject = "Damian Chat verification code"
-		body = fmt.Sprintf("Your verification code is: %s\r\nValid for 10 minutes.\r\nDo not share this code with anyone.\r\nIf you cannot find it in your inbox, please check your spam folder.\r\nIf you did not request this, please ignore this email.\r\n", code)
+		body = fmt.Sprintf("Your verification code is: %s\r\nValid for 30 minutes.\r\nDo not share this code with anyone.\r\nIf you cannot find it in your inbox, please check your spam folder.\r\nIf you did not request this, please ignore this email.\r\n", code)
 	default:
 		subject = "大面聊天 验证码"
-		body = fmt.Sprintf("你的验证码是：%s\r\n10 分钟内有效。\r\n请勿告诉他人。\r\n如果收件箱没有收到，请检查垃圾邮件箱。\r\n若非本人操作请忽略本邮件。\r\n", code)
+		body = fmt.Sprintf("你的验证码是：%s\r\n30 分钟内有效。\r\n请勿告诉他人。\r\n如果收件箱没有收到，请检查垃圾邮件箱。\r\n若非本人操作请忽略本邮件。\r\n", code)
 	}
 	return subject, body
 }
@@ -123,7 +123,7 @@ func sendPlainMail(sec *SecuritySettings, to, subject, body string) error {
 		if err := c.Auth(auth); err != nil {
 			return err
 		}
-		if err := c.Mail(cfg.User); err != nil {
+		if err := c.Mail(cfg.From); err != nil {
 			return err
 		}
 		if err := c.Rcpt(to); err != nil {

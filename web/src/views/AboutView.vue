@@ -41,10 +41,10 @@
       <v-card variant="outlined" rounded="lg" class="mb-4">
         <v-card-text class="d-flex flex-column flex-sm-row align-center ga-4">
           <v-avatar size="76" rounded="lg">
-            <v-img alt="大面聊天" src="/icon-192.png" cover />
+            <v-img :alt="siteName || t('about.systemName')" src="/icon-192.png" cover />
           </v-avatar>
           <div class="flex-grow-1 text-center text-sm-left">
-            <div class="text-h6 font-weight-medium">{{ t('about.systemName') }}</div>
+            <div class="text-h6 font-weight-medium">{{ siteName || t('about.systemName') }}</div>
             <p class="text-body-2 text-medium-emphasis my-1">{{ t('about.desc') }}</p>
             <div class="d-flex flex-wrap justify-center justify-sm-start ga-2">
               <v-chip size="small" color="primary" variant="tonal">v{{ appVersion }}</v-chip>
@@ -145,15 +145,16 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue'
+  import { computed, onMounted, ref } from 'vue'
   import { useRouter } from 'vue-router'
   import readmeRaw from 'virtual:readme'
-  import { getAccessToken } from '@/lib/api'
+  import { api, getAccessToken } from '@/lib/api'
   import { deviceKind, deviceLabel } from '@/lib/device'
   import { t, type Lang } from '@/lib/i18n'
   import { componentsByGroup, OSS_COMPONENTS, type OssGroup } from '@/lib/ossComponents'
   import { extractReadmeSection, renderReadmeMarkdown } from '@/lib/readme'
   import { formatBuild, RUNNING_VERSION } from '@/lib/updater'
+  import { setSiteName, siteName } from '@/lib/site'
   import { APP_VERSION } from '@/lib/version'
   import { useLanguageStore } from '@/stores/language'
   import { useThemeStore } from '@/stores/theme'
@@ -214,6 +215,13 @@
     if (getAccessToken()) router.replace({ name: 'settings' })
     else router.replace({ name: 'login' })
   }
+
+  onMounted(async () => {
+    try {
+      const res = await api.get('/auth/policy')
+      if (res.data?.siteName) setSiteName(res.data.siteName)
+    } catch {  }
+  })
 </script>
 
 <style scoped>
