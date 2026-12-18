@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import Noop from '@/components/Noop.vue'
 import { api, clearTokens, getAccessToken, getRefreshToken } from '@/lib/api'
+import { setCacheKey } from '@/lib/idb-crypto'
 import { installNavigationMotion } from '@/lib/navigationMotion'
 import { useAuthStore } from '@/stores/auth'
 
@@ -86,7 +87,8 @@ async function verifySession (): Promise<boolean> {
   } catch {  }
   sessionChecked ??= (async () => {
     try {
-      await api.get('/users/me')
+      const me = await api.get('/users/me')
+      if (me.data?.cacheKey) setCacheKey(me.data.cacheKey)
       return true
     } catch (error: any) {
 
@@ -94,9 +96,11 @@ async function verifySession (): Promise<boolean> {
         try {
           // refresh 令牌走 httpOnly cookie（同源自动携带，不再放 body，防它经代理/日志/Referer 泄露）
           const res = await api.post('/auth/refresh')
+          if (res.data?.cacheKey) setCacheKey(res.data.cacheKey)
           const { saveTokens } = await import('@/lib/api')
           saveTokens(res.data.accessToken, res.data.refreshToken ?? res.data.accessToken)
-          await api.get('/users/me')
+          const me = await api.get('/users/me')
+          if (me.data?.cacheKey) setCacheKey(me.data.cacheKey)
           return true
         } catch {  }
       }

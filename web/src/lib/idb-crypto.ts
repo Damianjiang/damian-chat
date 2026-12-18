@@ -1,4 +1,5 @@
 const KEY_STORAGE = 'wx_ck'
+const KEY_STORAGE_LOCAL = 'wx_ck'
 const CHUNK = 8 * 1024 * 1024
 const IV_LEN = 12
 
@@ -6,7 +7,10 @@ let memKeyBase: string | null = null
 let cryptoKey: CryptoKey | null = null
 
 export function setCacheKey (base64: string): void {
+  // 同时写入 localStorage：聊天缓存（IndexedDB）本身是持久化的，密钥只存在 sessionStorage
+  // 会在关闭标签/浏览器后丢失，导致 HTTPS 下重新打开页面时缓存无法解密、备份也导不出聊天记录。
   try { sessionStorage.setItem(KEY_STORAGE, base64) } catch {  }
+  try { localStorage.setItem(KEY_STORAGE_LOCAL, base64) } catch {  }
   if (memKeyBase !== base64) {
     memKeyBase = base64
     cryptoKey = null
@@ -15,19 +19,32 @@ export function setCacheKey (base64: string): void {
 
 export function clearCacheKey (): void {
   try { sessionStorage.removeItem(KEY_STORAGE) } catch {  }
+  try { localStorage.removeItem(KEY_STORAGE_LOCAL) } catch {  }
   memKeyBase = null
   cryptoKey = null
 }
 
-function keyBase64 (): string | null {
-  if (memKeyBase) return memKeyBase
+function readStoredKey (): string | null {
+  try {
+    const raw = localStorage.getItem(KEY_STORAGE_LOCAL)
+    if (raw) return raw
+  } catch {  }
   try {
     const raw = sessionStorage.getItem(KEY_STORAGE)
-    if (raw) memKeyBase = raw
-    return raw
-  } catch {
-    return null
-  }
+    if (raw) {
+      // 旧版本只存了 sessionStorage：迁移到 localStorage，下次重开浏览器仍可用
+      try { localStorage.setItem(KEY_STORAGE_LOCAL, raw) } catch {  }
+      return raw
+    }
+  } catch {  }
+  return null
+}
+
+function keyBase64 (): string | null {
+  if (memKeyBase) return memKeyBase
+  const raw = readStoredKey()
+  if (raw) memKeyBase = raw
+  return raw
 }
 
 async function getKey (): Promise<CryptoKey | null> {

@@ -1,4 +1,4 @@
-/* 用户自定义背景：采用固定独立图层，避免 background-attachment: fixed 在手机端失效和重绘卡顿 */
+/* 用户自定义背景：固定独立图层，避免 background-attachment: fixed 在手机端失效和重绘卡顿 */
 html.dm-has-bg,
 html.dm-has-bg body,
 html.dm-has-bg #app,
@@ -28,6 +28,33 @@ html.dm-has-bg #app {
   z-index: 1;
 }
 
+/* 页面级容器永远保持透明，让壁纸透出来；模糊只交给内部卡片/列表/工具栏，避免整屏模糊掉帧。
+   注意：这里的 none 只作用于页面根容器，不能与下方的毛玻璃模糊规则作用在同一元素上。 */
+html.dm-has-bg .v-main,
+html.dm-has-bg .v-application .wx-route-stage,
+html.dm-has-bg .v-application .wx-route-page,
+html.dm-has-bg .v-application .wx-pane-fill,
+html.dm-has-bg .v-application .wx-phone-pane,
+html.dm-has-bg .v-application .wx-phone-stage,
+html.dm-has-bg .v-application .v-sheet.wx-chat-surface,
+html.dm-has-bg .v-application .v-sheet.bg-background,
+html.dm-has-bg .v-application .v-sheet.h-100:not([class*="bg-"]) {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* 毛玻璃开启但没有自定义背景时，同样让页面根容器保持透明，避免把半透明卡片叠成不透明 */
+html.dm-glass .v-application .wx-pane-fill,
+html.dm-glass .v-application .wx-phone-pane,
+html.dm-glass .v-application .wx-phone-stage,
+html.dm-glass .v-application .v-sheet.wx-chat-surface,
+html.dm-glass .v-application .v-sheet.bg-background,
+html.dm-glass .v-application .v-sheet.h-100:not([class*="bg-"]) {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 /* 有背景图但未开启毛玻璃：内容层保持半透明，让壁纸真正透出来 */
 html.dm-has-bg:not(.dm-glass) .v-card,
 html.dm-has-bg:not(.dm-glass) .v-toolbar,
@@ -42,14 +69,18 @@ html.dm-has-bg:not(.dm-glass) .v-sheet.bg-surface,
 html.dm-has-bg:not(.dm-glass) .wx-pane-header,
 html.dm-has-bg:not(.dm-glass) .wx-pane-bar,
 html.dm-has-bg:not(.dm-glass) .wx-chat-bar,
-html.dm-has-bg:not(.dm-glass) .wx-multi-bar {
+html.dm-has-bg:not(.dm-glass) .wx-shell-bar,
+html.dm-has-bg:not(.dm-glass) .wx-multi-bar,
+html.dm-has-bg:not(.dm-glass) .wx-settings-group,
+html.dm-has-bg:not(.dm-glass) .wx-profile-card,
+html.dm-has-bg:not(.dm-glass) .v-sheet:not([class*="bg-"]):not(.login-page):not(.wx-pane-fill):not(.wx-phone-pane):not(.wx-phone-stage):not(.h-100) {
   background-color: rgba(var(--v-theme-surface), 0.84) !important;
 }
-html.dm-has-bg .v-application .wx-msg-area {
+html.dm-has-bg:not(.dm-glass) .v-application .wx-msg-area {
   background-color: rgba(var(--v-theme-wechat-chat-bg), 0.72) !important;
 }
 
-/* 毛玻璃：半透明底色始终生效；只有存在自定义背景时才启用 backdrop-filter 模糊 */
+/* 毛玻璃：所有表面层统一使用用户设置的不透明度和模糊半径（桌面端 / 手机端 / 平板一致生效） */
 html.dm-glass .v-card,
 html.dm-glass .v-toolbar,
 html.dm-glass .v-app-bar,
@@ -60,36 +91,35 @@ html.dm-glass .v-table,
 html.dm-glass .v-expansion-panel,
 html.dm-glass .v-snackbar__wrapper,
 html.dm-glass .v-sheet.bg-surface,
-html.dm-glass .v-sheet:not([class*="bg-"]):not(.login-page),
+html.dm-glass .v-sheet:not([class*="bg-"]):not(.login-page):not(.wx-pane-fill):not(.wx-phone-pane):not(.wx-phone-stage):not(.h-100),
 html.dm-glass .wx-pane-header,
 html.dm-glass .wx-pane-bar,
 html.dm-glass .wx-chat-bar,
-html.dm-glass .wx-multi-bar {
+html.dm-glass .wx-shell-bar,
+html.dm-glass .wx-multi-bar,
+html.dm-glass .wx-settings-group,
+html.dm-glass .wx-profile-card {
   background-color: rgba(var(--v-theme-surface), var(--dm-glass-alpha, 0.72)) !important;
+  backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
 }
 html.dm-glass .v-application .wx-msg-area {
   background-color: rgba(var(--v-theme-wechat-chat-bg), var(--dm-glass-alpha, 0.72)) !important;
+  backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
 }
-html.dm-glass.dm-has-bg .v-card,
-html.dm-glass.dm-has-bg .v-toolbar,
-html.dm-glass.dm-has-bg .v-app-bar,
-html.dm-glass.dm-has-bg .v-navigation-drawer,
-html.dm-glass.dm-has-bg .v-bottom-navigation,
-html.dm-glass.dm-has-bg .v-list,
-html.dm-glass.dm-has-bg .v-table,
-html.dm-glass.dm-has-bg .v-expansion-panel,
-html.dm-glass.dm-has-bg .v-snackbar__wrapper,
-html.dm-glass.dm-has-bg .v-sheet.bg-surface,
-html.dm-glass.dm-has-bg .v-sheet:not([class*="bg-"]):not(.login-page) {
-  backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15);
-  -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15);
-}
+
+/* 已经毛玻璃的容器内部的列表/表格不再重复叠一层底色和模糊 */
 html.dm-glass .v-card .v-list,
 html.dm-glass .v-card .v-table,
 html.dm-glass .v-card .v-sheet:not([class*="bg-"]):not(.login-page),
 html.dm-glass .v-navigation-drawer .v-list,
 html.dm-glass .v-dialog .v-card .v-list,
-html.dm-glass .v-bottom-sheet .v-card .v-list {
+html.dm-glass .v-bottom-sheet .v-card .v-list,
+html.dm-glass .v-menu__content .v-list,
+html.dm-glass .v-overlay__content .v-list,
+html.dm-glass .wx-pane-fill .v-list .v-list,
+html.dm-glass .wx-phone-pane .v-list .v-list {
   background-color: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -99,21 +129,6 @@ html.dm-glass.dm-has-bg .v-overlay__scrim {
   -webkit-backdrop-filter: blur(2px);
 }
 
-/* 全屏级根容器永远保持透明，且绝不参与 backdrop-filter；
-   模糊只交给内部卡片/列表/工具栏，避免整屏大面积实时模糊导致掉帧 */
-html.dm-has-bg .v-application .wx-pane-fill,
-html.dm-has-bg .v-application .wx-phone-pane,
-html.dm-has-bg .v-application .v-sheet.h-100:not([class*="bg-"]),
-html.dm-has-bg .v-sheet.bg-background,
-html.dm-glass .v-sheet.bg-background,
-html.dm-glass .v-application .wx-pane-fill,
-html.dm-glass .v-application .wx-phone-pane,
-html.dm-glass .v-application .v-sheet.h-100:not([class*="bg-"]) {
-  background-color: transparent !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
 /* 旧版 wx-glass 兼容：只保留底色，不做模糊 */
 .wx-glass .wx-chat-bar,
 .wx-glass .wx-pane-header,
@@ -121,83 +136,4 @@ html.dm-glass .v-application .v-sheet.h-100:not([class*="bg-"]) {
 .wx-glass .v-bottom-navigation {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-}
-
-/* 低性能设备关闭 backdrop-filter，改用半透明纯色以降低 GPU 压力 */
-html.wx-low-perf.dm-glass .v-card,
-html.wx-low-perf.dm-glass .v-toolbar,
-html.wx-low-perf.dm-glass .v-app-bar,
-html.wx-low-perf.dm-glass .v-navigation-drawer,
-html.wx-low-perf.dm-glass .v-bottom-navigation,
-html.wx-low-perf.dm-glass .v-list,
-html.wx-low-perf.dm-glass .v-table,
-html.wx-low-perf.dm-glass .v-expansion-panel,
-html.wx-low-perf.dm-glass .v-snackbar__wrapper,
-html.wx-low-perf.dm-glass .v-sheet.bg-surface,
-html.wx-low-perf.dm-glass .v-sheet:not([class*="bg-"]):not(.login-page),
-html.wx-low-perf.dm-glass .v-overlay__scrim,
-html.wx-low-perf .wx-glass .wx-chat-bar,
-html.wx-low-perf .wx-glass .wx-pane-header,
-html.wx-low-perf .wx-glass .wx-shell-bar,
-html.wx-low-perf .wx-glass .v-bottom-navigation,
-html.wx-low-perf .wx-glass .wx-profile-avatar-ring,
-html.wx-low-perf body.wx-has-user-bg::after {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-html.wx-low-perf.dm-glass .v-card,
-html.wx-low-perf.dm-glass .v-toolbar,
-html.wx-low-perf.dm-glass .v-app-bar,
-html.wx-low-perf.dm-glass .v-navigation-drawer,
-html.wx-low-perf.dm-glass .v-bottom-navigation,
-html.wx-low-perf.dm-glass .v-list,
-html.wx-low-perf.dm-glass .v-table,
-html.wx-low-perf.dm-glass .v-expansion-panel,
-html.wx-low-perf.dm-glass .v-snackbar__wrapper,
-html.wx-low-perf.dm-glass .v-sheet.bg-surface,
-html.wx-low-perf.dm-glass .v-sheet:not([class*="bg-"]):not(.login-page),
-html.wx-low-perf.dm-glass .wx-pane-header,
-html.wx-low-perf.dm-glass .wx-pane-bar,
-html.wx-low-perf.dm-glass .wx-chat-bar,
-html.wx-low-perf.dm-glass .wx-multi-bar {
-  background-color: rgba(var(--v-theme-surface), max(var(--dm-glass-alpha, 0.72), 0.9)) !important;
-}
-
-@media (max-width: 900px), (hover: none) and (pointer: coarse) {
-  html.dm-glass .v-card,
-  html.dm-glass .v-toolbar,
-  html.dm-glass .v-app-bar,
-  html.dm-glass .v-navigation-drawer,
-  html.dm-glass .v-bottom-navigation,
-  html.dm-glass .v-list,
-  html.dm-glass .v-table,
-  html.dm-glass .v-expansion-panel,
-  html.dm-glass .v-snackbar__wrapper,
-  html.dm-glass .v-sheet.bg-surface,
-  html.dm-glass .v-sheet:not([class*="bg-"]):not(.login-page),
-  html.dm-glass .v-overlay__scrim {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-  html.dm-glass .v-card,
-  html.dm-glass .v-toolbar,
-  html.dm-glass .v-app-bar,
-  html.dm-glass .v-navigation-drawer,
-  html.dm-glass .v-bottom-navigation,
-  html.dm-glass .v-list,
-  html.dm-glass .v-table,
-  html.dm-glass .v-expansion-panel,
-  html.dm-glass .v-snackbar__wrapper,
-  html.dm-glass .v-sheet.bg-surface,
-  html.dm-glass .v-sheet:not([class*="bg-"]):not(.login-page),
-  html.dm-glass .wx-pane-header,
-  html.dm-glass .wx-pane-bar,
-  html.dm-glass .wx-chat-bar,
-  html.dm-glass .wx-multi-bar {
-    background-color: rgba(var(--v-theme-surface), max(var(--dm-glass-alpha, 0.72), 0.9)) !important;
-  }
-  html.dm-glass .v-application .wx-msg-area {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
 }

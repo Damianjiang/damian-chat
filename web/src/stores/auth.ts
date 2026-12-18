@@ -3,7 +3,7 @@ import type { User } from '@/types'
 import { defineStore } from 'pinia'
 import { api, clearTokens, saveTokens } from '@/lib/api'
 import { clearMediaCache } from '@/lib/files'
-import { setCacheKey } from '@/lib/idb-crypto'
+import { clearCacheKey, setCacheKey } from '@/lib/idb-crypto'
 import { idbClearMedia, idbClearMessages } from '@/lib/idb'
 import { useContactsStore } from '@/stores/contacts'
 import { useConversationsStore } from '@/stores/conversations'
@@ -59,6 +59,7 @@ export const useAuthStore = defineStore('auth', {
 
     async fetchMe () {
       const res = await api.get('/users/me')
+      if (res.data?.cacheKey) setCacheKey(res.data.cacheKey)
       this.user = res.data
       return res.data as User
     },
@@ -88,6 +89,7 @@ export const useAuthStore = defineStore('auth', {
         await api.post('/auth/logout')
       } catch {  }
       clearTokens()
+      clearCacheKey()
       this.user = null
       await this.clearLocalAccountData()
     },

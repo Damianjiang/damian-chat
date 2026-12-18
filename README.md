@@ -14,7 +14,7 @@
 - 群管理：按群号加群、入群审批、全员 / 单人限时禁言、群投票、群接龙。
 - 朋友圈、收藏、好友与隐私开关、登录设备管理、大面号（自定义 ID）。
 - 简体中文 / 繁體中文 / English，亮色 / 暗色主题，PDF / 文本预览，多端离线缓存。
-- 个性化与本地备份：毛玻璃 / 半透明界面、自定义壁纸、界面动效；聊天记录与设置支持本地导入导出（仅本机处理，不上传服务器）。
+- 个性化与本地备份：毛玻璃 / 半透明界面、自定义壁纸、界面动效；聊天记录与设置支持本地导入导出，导出文件使用当前账号密码加密（仅本机处理，不上传服务器）。
 - 在线状态与通知：联系人可见在线状态（可在设置中关闭）、系统通知与未读红点、新用户欢迎通知。
 
 ### 安全
@@ -62,7 +62,7 @@ go build -o wechatweb.exe .
 - 群組管理：以群號加群、入群審核、全員 / 單人限時禁言、群投票、群接龍。
 - 朋友圈、收藏、好友與隱私開關、登入裝置管理、大面號（自訂 ID）。
 - 简体中文 / 繁體中文 / English，亮色 / 暗色主題，PDF / 文字預覽，多端離線快取。
-- 個人化與本機備份：毛玻璃 / 半透明介面、自訂桌布、介面動效；聊天紀錄與設定支援本機匯入匯出（僅在本機處理，不上傳伺服器）。
+- 個人化與本機備份：毛玻璃 / 半透明介面、自訂桌布、介面動效；聊天紀錄與設定支援本機匯入匯出，匯出檔案使用目前帳號密碼加密（僅在本機處理，不上傳伺服器）。
 - 線上狀態與通知：聯絡人可見線上狀態（可在設定中關閉）、系統通知與未讀紅點、新使用者歡迎通知。
 
 ### 安全性
@@ -110,7 +110,7 @@ Damian Chat is a self-hosted, WeChat-style instant messenger with a single-packa
 - Group management: join by group number, join approval, timed mute, polls, solitaires.
 - Moments, favorites, friend / privacy toggles, login device management, custom ID.
 - Simplified Chinese / Traditional Chinese / English, light / dark themes, PDF / text preview, multi-device offline cache.
-- Personalization & local backup: frosted-glass / translucent UI, custom wallpaper, motion effects; chat history and settings can be imported / exported locally (processed on-device only, never uploaded).
+- Personalization & local backup: frosted-glass / translucent UI, custom wallpaper, motion effects; chat history and settings can be imported / exported locally, with exports encrypted using your account password (processed on-device only, never uploaded).
 - Presence & notifications: online status visible to contacts (can be disabled in settings), system notifications with unread badge, welcome notice for new users.
 
 ### Security

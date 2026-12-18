@@ -88,6 +88,8 @@ func selfProfile(u *User) map[string]any {
 	p["email"] = u.Email
 	p["createdAt"] = u.CreatedAt
 	p["privacy"] = privacySnapshot(u)
+	// 仅返回给本人的本地缓存加密密钥，用于刷新页面/重开浏览器后恢复 IndexedDB 缓存
+	p["cacheKey"] = u.CacheKey
 	return p
 }
 
@@ -115,6 +117,8 @@ func (a *App) handleUserMe(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	// 兼容早期已登录但尚未下发缓存密钥的会话：首次取 /users/me 时补发并持久化
+	_ = a.ensureCacheKeyLocked(u)
 	// DTO 在锁内生成：解锁后再读 User 字段会与并发资料修改产生数据竞争。
 	prof := selfProfile(u)
 	a.Store.Unlock()
