@@ -79,6 +79,8 @@ func (a *App) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 
 	// 立即落盘放到锁外：全库序列化不进全局锁
 	a.Store.SaveNow()
+	// 后台新建的新用户同样属于「新用户」：启用欢迎通知时一并发送系统欢迎消息
+	a.sendWelcomeNotice(user.Id)
 	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "admin-create-user", "account": account})
 	ok(w, map[string]any{
 		"id":       user.Id,
