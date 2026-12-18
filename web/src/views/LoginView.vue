@@ -29,6 +29,14 @@
         @click="router.push({ name: 'about' })"
       >v{{ appVersion }}</v-chip>
 
+      <v-btn
+        v-if="statusEnabled"
+        size="small"
+        variant="tonal"
+        prepend-icon="mdi-heart-pulse"
+        @click="router.push({ name: 'status' })"
+      >{{ t('login.status') }}</v-btn>
+
       <v-menu :close-on-content-click="false" location="bottom end">
         <template #activator="{ props }">
           <v-btn v-bind="props" icon="mdi-tune" size="small" :title="t('login.personalize')" variant="tonal" />
@@ -510,6 +518,7 @@ import { setSiteName, siteName } from '@/lib/site'
   const policyLoaded = ref(false)
   const captchaRequired = ref(true)
   const smtpReady = ref(false)
+  const statusEnabled = ref(false)
 
   const sliderRequired = ref(true)
   const registerOpen = ref(true)
@@ -523,6 +532,7 @@ import { setSiteName, siteName } from '@/lib/site'
       registerOpen.value = !!res.data.registerOpen
       smtpReady.value = !!res.data.smtpReady
       registerMode.value = res.data.registerMode || 'direct'
+      statusEnabled.value = !!res.data.statusEnabled
       if (res.data.siteName) setSiteName(res.data.siteName)
       if (!smtpReady.value && loginMethod.value === 'email') loginMethod.value = 'password'
       policyLoaded.value = true

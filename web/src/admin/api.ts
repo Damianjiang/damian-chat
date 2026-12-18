@@ -99,6 +99,38 @@ export interface RecentAttack {
   detail: string
 }
 
+export interface CloudflareDay {
+  date: string
+  requests: number
+  bytes: number
+  cachedBytes: number
+  threats: number
+  uniques: number
+}
+
+export interface CloudflareHour {
+  ts: number
+  requests: number
+  bytes: number
+}
+
+export interface CloudflareStats {
+  configured: boolean
+  ok?: boolean
+  pending?: boolean
+  error?: string
+  updatedAt?: string
+  today?: { date: string; requests: number; bytes: number }
+  yesterday?: { date: string; requests: number; bytes: number }
+  requests?: number
+  bytes?: number
+  cachedBytes?: number
+  threats?: number
+  uniques?: number
+  days?: CloudflareDay[]
+  hours?: CloudflareHour[]
+}
+
 export interface AdminOverview {
   time: string
   uptimeSeconds: number
@@ -146,7 +178,12 @@ export interface AdminOverview {
     allocMb: number
     sysMb: number
     gcCount: number
+    rxBps: number
+    txBps: number
+    rxTotalBytes: number
+    txTotalBytes: number
   }
+  cloudflare: CloudflareStats
   recentAttacks: RecentAttack[]
 }
 
@@ -175,6 +212,16 @@ export interface SecurityConfig {
   hasPass: boolean
   siteName: string
   emailIpDailyLimit: number
+  hasCfToken: boolean
+  cfZoneId: string
+  cfConfigured: boolean
+  statusPublic: boolean
+  statusShowCPU: boolean
+  statusShowMemory: boolean
+  statusShowStorage: boolean
+  statusShowNetwork: boolean
+  statusShowRuntime: boolean
+  statusShowCF: boolean
   file: string
 }
 
@@ -395,6 +442,7 @@ export const deleteAdminAccount = (id: string) =>
   request<{ ok: boolean }>('DELETE', `/api/admin/accounts/${encodeURIComponent(id)}`)
 
 export const getOverview = () => request<AdminOverview>('GET', '/api/admin/overview')
+export const refreshCloudflare = () => request<CloudflareStats>('POST', '/api/admin/cf/refresh')
 export const getHealth = () => request<Health>('GET', '/api/admin/health')
 export const getOnline = () => request<Online>('GET', '/api/admin/online')
 export const getLogs = (type: string, lines: number) =>
@@ -419,7 +467,7 @@ export const deleteUser = (id: string) =>
 
 export const getSecurity = () => request<SecurityConfig>('GET', '/api/admin/security')
 
-export const putSecurity = (payload: Partial<SecurityConfig> & { smtpPass?: string; clearPass?: boolean }) =>
+export const putSecurity = (payload: Partial<SecurityConfig> & { smtpPass?: string; clearPass?: boolean; cfApiToken?: string; clearCfApiToken?: boolean }) =>
   request<SecurityConfig>('PUT', '/api/admin/security', { body: payload })
 
 export const sendTestEmail = (to: string) =>

@@ -16,6 +16,7 @@ func registerAdminRoutes(mux *http.ServeMux, a *App) {
 	mux.HandleFunc("PUT /api/admin/auth/password", a.adminPerm("", a.handleAdminAuthPassword))
 
 	mux.HandleFunc("GET /api/admin/overview", a.adminPerm("overview", a.handleAdminOverview))
+	mux.HandleFunc("POST /api/admin/cf/refresh", a.adminPerm("overview", a.handleAdminCFRefresh))
 	mux.HandleFunc("GET /api/admin/online", a.adminPerm("overview", a.handleAdminOnline))
 	mux.HandleFunc("GET /api/admin/health", a.adminPerm("overview", a.handleAdminHealth))
 

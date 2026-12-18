@@ -109,6 +109,7 @@ func main() {
 	registerSliderRoutes(mux, app)
 	// 注意：/api/admin/* 只挂在独立的管理后台端口（见 admin_server.go），用户站端口绝不暴露管理接口
 	registerHubRoutes(mux, app)
+	mux.HandleFunc("GET /api/status", app.handleSystemStatus)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]any{"ok": true, "ts": time.Now().UTC()})
 	})
@@ -171,6 +172,7 @@ func main() {
 	adminSrv := newAdminServer(app, adminWebPath)
 
 	go backgroundMaintenance(app)
+	startSysSampler()
 
 	fmt.Printf("大面聊天 Go 后端已启动：http://%s （前端目录 %s）\n", addr, webRoot)
 	fmt.Printf("Web 管理后台已启动：http://%s （静态目录 %s，仅本机回环可访问）\n", adminAddr, adminWebPath)
@@ -516,7 +518,7 @@ func (a *App) authMiddleware(next http.Handler) http.Handler {
 		}
 		protected := false
 		if pathHasPrefix(p, "/api") {
-			if p == "/api" || !(pathHasPrefix(p, "/api/auth") || pathHasPrefix(p, "/api/captcha") || pathHasPrefix(p, "/api/admin")) {
+			if p == "/api" || !(pathHasPrefix(p, "/api/auth") || pathHasPrefix(p, "/api/captcha") || pathHasPrefix(p, "/api/admin") || p == "/api/status") {
 				if (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 					strings.HasPrefix(p, "/api/files/") && len(p) > len("/api/files/") &&
 					!strings.HasSuffix(p, "/ticket") && p != "/api/files/upload" {

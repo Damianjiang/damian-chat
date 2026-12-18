@@ -76,24 +76,24 @@
     </div>
 
     <v-dialog v-model="qrDialog" max-width="340">
-      <v-card class="text-center pa-4">
+      <v-card class="text-center pa-5">
         <div class="text-title-large font-weight-medium mb-4">{{ t('me.qr.title') }}</div>
 
         <div class="d-flex flex-column align-center">
           <user-avatar class="mb-2" :nickname="auth.user?.nickname" :size="56" :src="auth.user?.avatar" />
           <div class="font-weight-medium mb-3">{{ auth.user?.nickname }}</div>
 
-          <v-sheet class="d-flex align-center justify-center rounded-lg" color="white" height="224" width="224">
-            <v-img v-if="myQr" :alt="t('me.qr.alt')" :src="myQr" height="200" width="200" />
+          <div class="wx-qr-box">
+            <img v-if="myQr" :alt="t('me.qr.alt')" :src="myQr" height="200" width="200">
             <v-progress-circular v-else color="primary" indeterminate />
-          </v-sheet>
+          </div>
 
-          <div class="text-body-small text-medium-emphasis mt-3">{{ t('me.qr.hint') }}</div>
+          <div class="text-body-small text-medium-emphasis mt-3 wx-qr-hint">{{ t('me.qr.hint') }}</div>
         </div>
 
-        <v-card-actions>
+        <v-card-actions class="px-0 pb-0">
           <v-spacer />
-          <v-btn variant="text" @click="qrDialog = false">{{ t('common.close') }}</v-btn>
+          <v-btn color="primary" variant="text" @click="qrDialog = false">{{ t('common.close') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -150,3 +150,28 @@
     router.replace({ name: 'login' })
   }
 </script>
+
+<style scoped>
+.wx-qr-box {
+  width: 220px;
+  height: 220px;
+  padding: 10px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border-radius: 10px;
+}
+
+.wx-qr-box img {
+  display: block;
+  width: 200px;
+  height: 200px;
+}
+
+.wx-qr-hint {
+  max-width: 240px;
+  line-height: 1.5;
+}
+</style>

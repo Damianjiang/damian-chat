@@ -131,6 +131,13 @@
       </v-list>
 
       <v-list bg-color="surface" class="mt-2">
+        <v-list-item v-if="statusEnabled" @click="router.push({ name: 'status' })">
+          <v-list-item-title>{{ t('settings.status') }}</v-list-item-title>
+          <template #append>
+            <v-icon icon="mdi-heart-pulse" />
+            <v-icon icon="mdi-chevron-right" size="small" />
+          </template>
+        </v-list-item>
         <v-list-item @click="openAbout">
           <v-list-item-title>{{ t('settings.about') }}</v-list-item-title>
 
@@ -1241,11 +1248,16 @@
     } catch {  }
   }
 
+  const statusEnabled = ref(false)
+
   onMounted(() => {
     window.addEventListener('focus', onPermWindowFocus)
     void refreshPermStates()
     void refreshCacheSize()
     void loadBlockedCount()
+    api.get('/auth/policy').then(res => {
+      statusEnabled.value = !!res.data?.statusEnabled
+    }).catch(() => {})
     try {
       const saved = JSON.parse(localStorage.getItem('wx_notify') ?? 'null')
       if (saved) Object.assign(notify, saved)

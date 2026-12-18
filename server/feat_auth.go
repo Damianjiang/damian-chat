@@ -198,12 +198,13 @@ func (a *App) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	// 人机验证为强制项，policy 始终返回开启，前端不能据此降级跳过
 	ok(w, map[string]any{
-		"slider":       true,
-		"captcha":      true,
-		"registerOpen": registerOpen,
-		"registerMode": registerMode,
-		"smtpReady":    smtpReady,
-		"siteName":     normalizeSiteName(a.Sec.SiteName),
+		"slider":        true,
+		"captcha":       true,
+		"registerOpen":  registerOpen,
+		"registerMode":  registerMode,
+		"smtpReady":     smtpReady,
+		"siteName":      normalizeSiteName(a.Sec.SiteName),
+		"statusEnabled": a.Sec.StatusVisibility().Public,
 	})
 }
 

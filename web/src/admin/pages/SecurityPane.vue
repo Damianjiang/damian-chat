@@ -13,6 +13,7 @@ const clearPass = ref(false)
 
 interface SecurityForm extends SecurityConfig {
   smtpPass: string
+  cfApiToken: string
 }
 
 const form = reactive<SecurityForm>({
@@ -40,12 +41,24 @@ const form = reactive<SecurityForm>({
   hasPass: false,
   siteName: '大面聊天',
   emailIpDailyLimit: 5,
+  hasCfToken: false,
+  cfZoneId: '',
+  cfConfigured: false,
+  statusPublic: true,
+  statusShowCPU: true,
+  statusShowMemory: true,
+  statusShowStorage: true,
+  statusShowNetwork: true,
+  statusShowRuntime: true,
+  statusShowCF: false,
   file: '',
   smtpPass: '',
+  cfApiToken: '',
 })
 
 const registerKey = ref('')
 const clearRegisterKey = ref(false)
+const clearCfToken = ref(false)
 const testingMail = ref(false)
 const testTo = ref('')
 
@@ -94,6 +107,16 @@ function serialize (): string {
     clearPass: clearPass.value,
     siteName: form.siteName.trim(),
     emailIpDailyLimit: Number(form.emailIpDailyLimit),
+    cfApiToken: form.cfApiToken.trim(),
+    clearCfApiToken: clearCfToken.value,
+    cfZoneId: form.cfZoneId.trim(),
+    statusPublic: form.statusPublic,
+    statusShowCPU: form.statusShowCPU,
+    statusShowMemory: form.statusShowMemory,
+    statusShowStorage: form.statusShowStorage,
+    statusShowNetwork: form.statusShowNetwork,
+    statusShowRuntime: form.statusShowRuntime,
+    statusShowCF: form.statusShowCF,
   })
 }
 
@@ -113,6 +136,8 @@ function syncForm (cfg: SecurityConfig): void {
   fwBytesMb.value = Math.max(1, Math.round(cfg.fwBytesPerMinute / 1048576))
   clearPass.value = false
   form.smtpPass = ''
+  form.cfApiToken = ''
+  clearCfToken.value = false
   registerKey.value = ''
   clearRegisterKey.value = false
   snapshot.value = serialize()
@@ -162,6 +187,19 @@ async function save (): Promise<boolean> {
       smtpSsl: form.smtpSsl,
       siteName: form.siteName.trim(),
       emailIpDailyLimit: Number(form.emailIpDailyLimit),
+      cfZoneId: form.cfZoneId.trim(),
+      statusPublic: form.statusPublic,
+      statusShowCPU: form.statusShowCPU,
+      statusShowMemory: form.statusShowMemory,
+      statusShowStorage: form.statusShowStorage,
+      statusShowNetwork: form.statusShowNetwork,
+      statusShowRuntime: form.statusShowRuntime,
+      statusShowCF: form.statusShowCF,
+    }
+    if (clearCfToken.value) {
+      payload.clearCfApiToken = true
+    } else if (form.cfApiToken.trim()) {
+      payload.cfApiToken = form.cfApiToken.trim()
     }
     if (clearRegisterKey.value) {
       payload.clearRegisterKey = true
@@ -305,6 +343,91 @@ onMounted(() => { void load() })
             <v-col cols="12" md="4"><v-text-field v-model.number="fwBytesMb" :label="t('security.fwBytesMb')" type="number" min="1" /></v-col>
             <v-col cols="12" md="4"><v-text-field v-model.number="form.fwBanThreshold" :label="t('security.fwBanThreshold')" type="number" min="0" /></v-col>
             <v-col cols="12" md="4"><v-text-field v-model.number="form.fwBanMinutes" :label="t('security.fwBanMinutes')" type="number" min="0" /></v-col>
+          </v-row>
+        </v-card-text>
+      </v-card>
+
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="d-flex flex-wrap align-center ga-2 text-subtitle-1 font-weight-medium">
+          <span>{{ t('security.group.cf') }}</span>
+          <v-chip size="small" :color="form.cfConfigured ? 'success' : 'default'" variant="tonal">
+            {{ form.cfConfigured ? t('security.cfConfigured') : t('security.cfNotConfigured') }}
+          </v-chip>
+        </v-card-title>
+        <v-card-text>
+          <div class="text-body-2 text-medium-emphasis mb-3">{{ t('security.cfHint') }}</div>
+          <v-row dense>
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model="form.cfApiToken"
+                :label="form.hasCfToken ? t('security.cfTokenSaved') : t('security.cfToken')"
+                :hint="t('security.cfTokenHint')"
+                persistent-hint
+                type="password"
+                autocomplete="new-password"
+              />
+              <v-checkbox v-if="form.hasCfToken" v-model="clearCfToken" :label="t('security.clearCfToken')" hide-details />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model="form.cfZoneId"
+                :label="t('security.cfZoneId')"
+                :hint="t('security.cfZoneIdHint')"
+                persistent-hint
+                maxlength="32"
+                autocomplete="off"
+                placeholder="32 位十六进制 Zone ID"
+              />
+            </v-col>
+          </v-row>
+          <v-alert v-if="form.statusShowCF && !form.cfConfigured && !form.cfApiToken" class="mt-3" density="compact" type="info" variant="tonal">
+            {{ t('security.cfNeedConfig') }}
+          </v-alert>
+        </v-card-text>
+      </v-card>
+
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.status') }}</v-card-title>
+        <v-card-text>
+          <div class="text-body-2 text-medium-emphasis mb-3">{{ t('security.statusHint') }}</div>
+          <v-row dense>
+            <v-col cols="12" md="6">
+              <v-switch
+                v-model="form.statusPublic"
+                color="primary"
+                :label="t('security.statusPublic')"
+                :messages="t('security.statusPublicHint')"
+                hide-details="auto"
+              />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-switch
+                v-model="form.statusShowCF"
+                color="primary"
+                :disabled="!form.statusPublic"
+                :label="t('security.statusShowCF')"
+                :messages="t('security.statusShowCFHint')"
+                hide-details="auto"
+              />
+            </v-col>
+          </v-row>
+          <v-divider class="my-3" />
+          <v-row dense>
+            <v-col cols="12" sm="6" md="4">
+              <v-switch v-model="form.statusShowCPU" color="primary" :disabled="!form.statusPublic" :label="t('security.statusShowCPU')" hide-details />
+            </v-col>
+            <v-col cols="12" sm="6" md="4">
+              <v-switch v-model="form.statusShowMemory" color="primary" :disabled="!form.statusPublic" :label="t('security.statusShowMemory')" hide-details />
+            </v-col>
+            <v-col cols="12" sm="6" md="4">
+              <v-switch v-model="form.statusShowStorage" color="primary" :disabled="!form.statusPublic" :label="t('security.statusShowStorage')" hide-details />
+            </v-col>
+            <v-col cols="12" sm="6" md="4">
+              <v-switch v-model="form.statusShowNetwork" color="primary" :disabled="!form.statusPublic" :label="t('security.statusShowNetwork')" hide-details />
+            </v-col>
+            <v-col cols="12" sm="6" md="4">
+              <v-switch v-model="form.statusShowRuntime" color="primary" :disabled="!form.statusPublic" :label="t('security.statusShowRuntime')" hide-details />
+            </v-col>
           </v-row>
         </v-card-text>
       </v-card>

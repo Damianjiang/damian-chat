@@ -28,6 +28,12 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true },
   },
   {
+    path: '/status',
+    name: 'status',
+    component: () => import('@/views/StatusView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/',
     component: () => import('@/components/WeChatAppShell.vue'),
     children: [

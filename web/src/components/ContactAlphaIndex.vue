@@ -1,19 +1,16 @@
 <template>
-  <div class="d-flex flex-column align-center ga-0 py-1" style="width: 20px; user-select: none" @click="onBarClick">
-    <v-btn
+  <div class="wx-alpha-bar" @click="onBarClick">
+    <button
       v-for="l in letters"
       :key="l"
-      size="x-small"
-      variant="text"
-      density="compact"
-      :color="active === l ? 'primary' : undefined"
-      class="px-0"
-      style="min-width: 18px; height: 16px; font-size: 10px"
+      class="wx-alpha-item"
+      :class="{ 'is-active': active === l }"
+      type="button"
       @click.stop="scrollTo(l)"
     >
       {{ l }}
-    </v-btn>
-    <v-btn size="x-small" variant="text" density="compact" color="primary" class="px-0" style="min-width: 18px; height: 16px" @click.stop="scrollTop">^</v-btn>
+    </button>
+    <button class="wx-alpha-item wx-alpha-top" type="button" @click.stop="scrollTop">↑</button>
   </div>
 </template>
 
@@ -45,3 +42,49 @@
     active.value = ''
   }
 </script>
+
+<style scoped>
+.wx-alpha-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 1px;
+  width: 20px;
+  border-radius: 10px;
+  background: rgba(var(--v-theme-surface), 0.5);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  user-select: none;
+  overflow: hidden;
+}
+
+.wx-alpha-item {
+  width: 18px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  color: rgb(var(--v-theme-on-surface), 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.wx-alpha-item:hover,
+.wx-alpha-item.is-active {
+  color: rgb(var(--v-theme-primary));
+  background: rgb(var(--v-theme-on-surface), 0.1);
+  font-weight: 700;
+}
+
+.wx-alpha-top {
+  color: rgb(var(--v-theme-primary));
+}
+</style>

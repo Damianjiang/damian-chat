@@ -36,6 +36,17 @@ type adminSecurityUpdate struct {
 	SmtpSsl                *bool
 	SiteName               *string
 	EmailIPDailyLimit      *int
+
+	CFApiToken        *string `json:"cfApiToken"`
+	ClearCFApiToken   *bool   `json:"clearCfApiToken"`
+	CFZoneID          *string `json:"cfZoneId"`
+	StatusPublic      *bool   `json:"statusPublic"`
+	StatusShowCPU     *bool   `json:"statusShowCPU"`
+	StatusShowMemory  *bool   `json:"statusShowMemory"`
+	StatusShowStorage *bool   `json:"statusShowStorage"`
+	StatusShowNetwork *bool   `json:"statusShowNetwork"`
+	StatusShowRuntime *bool   `json:"statusShowRuntime"`
+	StatusShowCF      *bool   `json:"statusShowCF"`
 }
 
 func (a *App) securityBody() map[string]any {
@@ -65,6 +76,16 @@ func (a *App) securityBody() map[string]any {
 		"hasPass":                s.SmtpPass != "",
 		"siteName":               s.SiteName,
 		"emailIpDailyLimit":      s.EmailIPDailyLimit,
+		"hasCfToken":             s.CFApiToken != "",
+		"cfZoneId":               s.CFZoneID,
+		"cfConfigured":           s.CFConfigured(),
+		"statusPublic":           s.StatusPublic,
+		"statusShowCPU":          s.StatusShowCPU,
+		"statusShowMemory":       s.StatusShowMemory,
+		"statusShowStorage":      s.StatusShowStorage,
+		"statusShowNetwork":      s.StatusShowNetwork,
+		"statusShowRuntime":      s.StatusShowRuntime,
+		"statusShowCF":           s.StatusShowCF,
 		"file":                   filepath.Base(securityFilePath()),
 	}
 }
@@ -202,6 +223,66 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Cloudflare 接入：token 只保存，不回显；Zone ID 必须为 32 位十六进制
+	cfChanged := false
+	if req.CFApiToken != nil {
+		token := strings.TrimSpace(*req.CFApiToken)
+		if len(token) > 512 || strings.ContainsAny(token, "\r\n\t ") {
+			fail(w, http.StatusBadRequest, "Cloudflare API Token 格式不正确")
+			return
+		}
+		if token != "" && token != next.CFApiToken {
+			next.CFApiToken = token
+			cfChanged = true
+		}
+	}
+	if req.ClearCFApiToken != nil && *req.ClearCFApiToken {
+		if next.CFApiToken != "" {
+			cfChanged = true
+		}
+		next.CFApiToken = ""
+	}
+	if req.CFZoneID != nil {
+		zone := strings.TrimSpace(*req.CFZoneID)
+		if zone != "" && !isCFZoneID(zone) {
+			fail(w, http.StatusBadRequest, "Cloudflare Zone ID 应为 32 位十六进制字符")
+			return
+		}
+		if zone != next.CFZoneID {
+			next.CFZoneID = zone
+			cfChanged = true
+		}
+	}
+	wasCFConfigured := a.Sec.CFConfigured()
+	if req.StatusPublic != nil {
+		next.StatusPublic = *req.StatusPublic
+	}
+	if req.StatusShowCPU != nil {
+		next.StatusShowCPU = *req.StatusShowCPU
+	}
+	if req.StatusShowMemory != nil {
+		next.StatusShowMemory = *req.StatusShowMemory
+	}
+	if req.StatusShowStorage != nil {
+		next.StatusShowStorage = *req.StatusShowStorage
+	}
+	if req.StatusShowNetwork != nil {
+		next.StatusShowNetwork = *req.StatusShowNetwork
+	}
+	if req.StatusShowRuntime != nil {
+		next.StatusShowRuntime = *req.StatusShowRuntime
+	}
+	if req.StatusShowCF != nil {
+		next.StatusShowCF = *req.StatusShowCF
+	}
+	// 首次配置好 Cloudflare（token + zone）后自动开启用户端 CF 展示；清空配置自动关闭
+	if next.CFConfigured() && !wasCFConfigured {
+		next.StatusShowCF = true
+	}
+	if !next.CFConfigured() && req.StatusShowCF == nil {
+		next.StatusShowCF = false
+	}
+
 	// 与启动加载共用同一套默认值和上下界，保证写入磁盘的值在重启后原样生效。
 	next.normalizeInPlace()
 
@@ -210,10 +291,15 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Sec.ApplyFrom(next)
+	if cfChanged {
+		a.invalidateCloudflareCache()
+	}
 	a.Log.Write("auth", map[string]any{
-		"ts":     Now(),
-		"result": "admin-security-updated",
-		"file":   filepath.Base(securityFilePath()),
+		"ts":         Now(),
+		"result":     "admin-security-updated",
+		"cfChanged":  cfChanged,
+		"cfConfiged": next.CFConfigured(),
+		"file":       filepath.Base(securityFilePath()),
 	})
 	ok(w, a.securityBody())
 }

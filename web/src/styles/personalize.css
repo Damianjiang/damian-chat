@@ -73,11 +73,35 @@ html.dm-has-bg:not(.dm-glass) .wx-shell-bar,
 html.dm-has-bg:not(.dm-glass) .wx-multi-bar,
 html.dm-has-bg:not(.dm-glass) .wx-settings-group,
 html.dm-has-bg:not(.dm-glass) .wx-profile-card,
+html.dm-has-bg:not(.dm-glass) .wx-input,
+html.dm-has-bg:not(.dm-glass) .wx-upload-bar,
+html.dm-has-bg:not(.dm-glass) .wx-quote-preview,
+html.dm-has-bg:not(.dm-glass) .wx-notice-banner,
+html.dm-has-bg:not(.dm-glass) .wx-system-muted,
 html.dm-has-bg:not(.dm-glass) .v-sheet:not([class*="bg-"]):not(.login-page):not(.wx-pane-fill):not(.wx-phone-pane):not(.wx-phone-stage):not(.h-100) {
   background-color: rgba(var(--v-theme-surface), 0.84) !important;
 }
+html.dm-has-bg:not(.dm-glass) .wx-input {
+  background-color: rgba(var(--v-theme-surface), 0.58) !important;
+}
 html.dm-has-bg:not(.dm-glass) .v-application .wx-msg-area {
   background-color: rgba(var(--v-theme-wechat-chat-bg), 0.72) !important;
+}
+/* 输入类控件只叠一层淡淡的浅色玻璃，避免和父容器深色底叠加成不透明黑 */
+html.dm-has-bg:not(.dm-glass) .wx-textarea .v-field,
+html.dm-has-bg:not(.dm-glass) .v-field--variant-solo,
+html.dm-has-bg:not(.dm-glass) .v-field--variant-filled,
+html.dm-has-bg:not(.dm-glass) .v-field--variant-solo-filled,
+html.dm-has-bg:not(.dm-glass) .v-field--variant-solo-inverted {
+  background-color: rgba(var(--v-theme-on-surface), 0.07) !important;
+}
+html.dm-has-bg:not(.dm-glass) .wx-search-bar .v-field {
+  background-color: rgba(var(--v-theme-surface), 0.62) !important;
+}
+html.dm-has-bg:not(.dm-glass) .wx-quote-preview,
+html.dm-has-bg:not(.dm-glass) .wx-time-divider span,
+html.dm-has-bg:not(.dm-glass) .wx-recalled {
+  background-color: rgba(var(--v-theme-surface), 0.88) !important;
 }
 
 /* 毛玻璃：所有表面层统一使用用户设置的不透明度和模糊半径（桌面端 / 手机端 / 平板一致生效） */
@@ -98,7 +122,10 @@ html.dm-glass .wx-chat-bar,
 html.dm-glass .wx-shell-bar,
 html.dm-glass .wx-multi-bar,
 html.dm-glass .wx-settings-group,
-html.dm-glass .wx-profile-card {
+html.dm-glass .wx-profile-card,
+html.dm-glass .wx-upload-bar,
+html.dm-glass .wx-notice-banner,
+html.dm-glass .wx-system-muted {
   background-color: rgba(var(--v-theme-surface), var(--dm-glass-alpha, 0.72)) !important;
   backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
   -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
@@ -107,6 +134,88 @@ html.dm-glass .v-application .wx-msg-area {
   background-color: rgba(var(--v-theme-wechat-chat-bg), var(--dm-glass-alpha, 0.72)) !important;
   backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
   -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+}
+
+/* 聊天输入区：底栏与输入框分开控制透明度，避免两层深色叠加成实心黑 */
+html.dm-glass .wx-input {
+  background-color: rgba(var(--v-theme-surface), calc(var(--dm-glass-alpha, 0.72) * 0.55)) !important;
+  backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+}
+/* 输入框自带浮层在毛玻璃下保持透明，避免盖出黑色/实色底 */
+html.dm-glass .v-field__overlay,
+html.dm-has-bg .v-field__overlay {
+  background-color: transparent !important;
+  opacity: 0 !important;
+}
+/* 聊天输入框本体：只叠一层淡淡的浅色玻璃，不再叠加父容器的深色底 */
+html.dm-glass .wx-textarea .v-field {
+  background-color: rgba(var(--v-theme-on-surface), 0.075) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+/* 搜索框 / 实色输入框（通讯录、搜索页、弹窗等）：用淡淡的高光色做毛玻璃胶囊 */
+html.dm-glass .v-field--variant-solo,
+html.dm-glass .v-field--variant-filled,
+html.dm-glass .v-field--variant-solo-filled,
+html.dm-glass .v-field--variant-solo-inverted {
+  background-color: rgba(var(--v-theme-on-surface), 0.075) !important;
+  backdrop-filter: blur(10px) saturate(1.1) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(1.1) !important;
+}
+/* 聊天页内搜索栏直接压在壁纸上，单独给更实一点的半透明底 */
+html.dm-glass .wx-search-bar .v-field {
+  background-color: rgba(var(--v-theme-surface), calc(var(--dm-glass-alpha, 0.72) * 0.5)) !important;
+  backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+}
+html.dm-glass .v-field__outline {
+  color: rgba(var(--v-theme-on-surface), 0.24) !important;
+}
+
+/* 引用消息预览条：单独加更实的半透明毛玻璃底，避免文字直接压在壁纸上看不清、显得突兀 */
+html.dm-glass .wx-quote-preview,
+html.dm-has-bg .wx-quote-preview {
+  background-color: rgba(var(--v-theme-surface), 0.86) !important;
+  color: rgba(var(--v-theme-on-surface), 0.78) !important;
+  border-top: 1px solid rgb(var(--v-theme-wechat-divider)) !important;
+  border-bottom: 1px solid rgb(var(--v-theme-wechat-divider)) !important;
+  backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(var(--dm-glass-blur, 14px)) saturate(1.15) !important;
+}
+html.dm-glass .wx-quote-preview-text,
+html.dm-has-bg .wx-quote-preview-text {
+  color: inherit !important;
+}
+
+/* 时间分隔、撤回提示、表情/附件区等直接压在壁纸上的文字/控件补半透明底 */
+html.dm-glass .wx-time-divider span,
+html.dm-has-bg .wx-time-divider span {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background-color: rgba(var(--v-theme-surface), 0.72) !important;
+  color: rgba(var(--v-theme-on-surface), 0.68) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+html.dm-glass .wx-recalled,
+html.dm-has-bg .wx-recalled {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background-color: rgba(var(--v-theme-surface), 0.78) !important;
+  color: rgba(var(--v-theme-on-surface), 0.66) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+html.dm-glass .wx-notice-banner,
+html.dm-has-bg .wx-notice-banner {
+  color: rgba(var(--v-theme-on-surface), 0.82) !important;
+}
+html.dm-glass .wx-input-tools .v-btn,
+html.dm-has-bg .wx-input-tools .v-btn {
+  background-color: rgba(var(--v-theme-surface), 0.4) !important;
 }
 
 /* 已经毛玻璃的容器内部的列表/表格不再重复叠一层底色和模糊 */

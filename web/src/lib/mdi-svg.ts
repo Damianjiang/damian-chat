@@ -25,7 +25,11 @@ import {
   mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiChevronUp,
   mdiCircle, mdiCircleSmall,
   mdiClose, mdiCloseCircle,
-  mdiCloudUpload,
+  mdiCloudOutline, mdiCloudUpload,
+  mdiCpu64Bit,
+  mdiHarddisk,
+  mdiHeartPulse,
+  mdiSwapVertical,
   mdiCogOutline,
   mdiCommentOutline,
   mdiCompass,
@@ -113,6 +117,11 @@ import {
 } from '@mdi/js'
 
 export const mdiIconPaths: Record<string, string> = {
+  'mdi-cloud-outline': mdiCloudOutline,
+  'mdi-cpu-64-bit': mdiCpu64Bit,
+  'mdi-harddisk': mdiHarddisk,
+  'mdi-heart-pulse': mdiHeartPulse,
+  'mdi-swap-vertical': mdiSwapVertical,
   'mdi-hammer-wrench': mdiHammerWrench,
   'mdi-monitor-dashboard': mdiMonitorDashboard,
   'mdi-open-in-new': mdiOpenInNew,

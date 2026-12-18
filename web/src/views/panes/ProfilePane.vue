@@ -190,23 +190,22 @@
     </v-dialog>
 
     <v-dialog v-model="qrDialog" max-width="340">
-      <v-card class="text-center pa-4">
-        <div class="text-title-large mb-3">{{ t('profile.myQr') }}</div>
+      <v-card class="text-center pa-5">
+        <div class="text-title-large font-weight-medium mb-4">{{ t('profile.myQr') }}</div>
 
-        <user-avatar :nickname="auth.user?.nickname" :size="64" :src="auth.user?.avatar" />
+        <div class="d-flex flex-column align-center">
+          <user-avatar class="mb-2" :nickname="auth.user?.nickname" :size="56" :src="auth.user?.avatar" />
+          <div class="font-weight-medium mb-3">{{ auth.user?.nickname }}</div>
 
-        <div class="font-weight-medium mb-3">{{ auth.user?.nickname }}</div>
+          <div class="wx-qr-box">
+            <img v-if="myQr" :alt="t('profile.myQr')" :src="myQr" height="200" width="200">
+            <v-progress-circular v-else color="primary" indeterminate />
+          </div>
 
-        <v-sheet class="d-inline-block pa-3 rounded-lg" color="white">
-          <v-img v-if="myQr" :alt="t('profile.myQr')" :src="myQr" height="200" width="200" />
-          <v-progress-circular v-else color="primary" indeterminate />
-        </v-sheet>
-
-        <div class="text-body-small text-medium-emphasis mt-3">
-          {{ t('profile.qr.hint') }}
+          <div class="text-body-small text-medium-emphasis mt-3 wx-qr-hint">{{ t('profile.qr.hint') }}</div>
         </div>
 
-        <v-card-actions>
+        <v-card-actions class="px-0 pb-0">
           <v-spacer />
           <v-btn color="primary" variant="text" @click="qrDialog = false">{{ t('common.close') }}</v-btn>
         </v-card-actions>
@@ -535,3 +534,28 @@
       .catch(() => {  })
   })
 </script>
+
+<style scoped>
+.wx-qr-box {
+  width: 220px;
+  height: 220px;
+  padding: 10px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border-radius: 10px;
+}
+
+.wx-qr-box img {
+  display: block;
+  width: 200px;
+  height: 200px;
+}
+
+.wx-qr-hint {
+  max-width: 240px;
+  line-height: 1.5;
+}
+</style>

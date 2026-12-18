@@ -58,7 +58,8 @@
       </v-row>
     </v-sheet>
 
-    <div ref="listRef" class="flex-grow-1 overflow-y-auto position-relative overflow-y-auto">
+    <div class="flex-grow-1 position-relative overflow-hidden" style="min-height: 0">
+      <div ref="listRef" class="h-100 overflow-y-auto">
       <template v-if="keywordMode">
         <search-result-list :items="filtered" @select="openById" />
       </template>
@@ -140,10 +141,11 @@
           </v-list>
         </div>
       </template>
+      </div>
 
       <contact-alpha-index
         v-if="!keywordMode && availableLetters.length > 1"
-
+        class="wx-alpha-float"
         :container="listRef"
         :letters="availableLetters"
         @scroll-to="scrollToLetter"
@@ -638,10 +640,14 @@
     if (c) openContact(c)
   }
 
-  const availableLetters = computed(() => Object.keys(grouped.value).slice().sort())
+  const availableLetters = computed(() => Object.keys(grouped.value).slice().sort((a, b) => {
+    if (a === '#') return 1
+    if (b === '#') return -1
+    return a.localeCompare(b)
+  }))
 
   function scrollToLetter (l: string) {
-    const el = listRef.value?.querySelector(`#letter-${l}`)
+    const el = document.getElementById(`letter-${l}`)
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
@@ -699,5 +705,13 @@
 
 .wx-presence-dot.is-online {
   background: #22c55e;
+}
+
+.wx-alpha-float {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
 }
 </style>

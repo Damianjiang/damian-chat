@@ -113,6 +113,7 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	heapMb := round1(float64(mem.HeapAlloc) / 1048576)
 	allocMb := round1(float64(mem.Alloc) / 1048576)
 	sysMb := round1(float64(mem.Sys) / 1048576)
+	netSample := sysNetSnapshot()
 
 	ok(w, map[string]any{
 		"time":          Now(),
@@ -166,7 +167,12 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 			"allocMb":      allocMb,
 			"sysMb":        sysMb,
 			"gcCount":      mem.NumGC,
+			"rxBps":        round1(netSample.RxBps),
+			"txBps":        round1(netSample.TxBps),
+			"rxTotalBytes": netSample.RxTotal,
+			"txTotalBytes": netSample.TxTotal,
 		},
+		"cloudflare":    a.cloudflareStats(false),
 		"recentAttacks": recent,
 	})
 }

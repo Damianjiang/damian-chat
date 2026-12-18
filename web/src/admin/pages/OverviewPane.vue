@@ -2,7 +2,7 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import { getOnline, getOverview, type AdminOverview, type Online } from '../api'
+import { getOnline, getOverview, refreshCloudflare, type AdminOverview, type CloudflareStats, type Online } from '../api'
 import { formatTime } from '../format'
 import { showToast, toastError } from '../toast'
 import { t } from '../i18n'
@@ -13,6 +13,7 @@ const overview = ref<AdminOverview | null>(null)
 const online = ref<Online | null>(null)
 const updatedAt = ref('')
 const autoRefresh = ref(true)
+const refreshingCf = ref(false)
 let timer: number | undefined
 let inFlight = false
 
@@ -33,6 +34,15 @@ async function load (silent = false): Promise<void> {
     inFlight = false
     loading.value = false
   }
+}
+
+async function refreshAll (): Promise<void> {
+  if (refreshingCf.value) return
+  if (overview.value?.cloudflare?.configured) {
+    refreshingCf.value = true
+    try { await refreshCloudflare() } catch (err) { toastError(err) } finally { refreshingCf.value = false }
+  }
+  await load()
 }
 
 function startTimer (): void {
@@ -83,6 +93,19 @@ function fmtPercent (p: number | undefined | null): string {
   const v = Number(p ?? 0)
   if (!Number.isFinite(v)) return '0%'
   return `${v.toFixed(v >= 10 ? 0 : 1)}%`
+}
+
+function fmtBytes (n: number | undefined | null): string {
+  const v = Number(n ?? 0)
+  if (!Number.isFinite(v) || v <= 0) return '0 B'
+  if (v >= 1073741824) return `${(v / 1073741824).toFixed(2)} GB`
+  if (v >= 1048576) return `${(v / 1048576).toFixed(2)} MB`
+  if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`
+  return `${Math.round(v)} B`
+}
+
+function fmtRate (bps: number | undefined | null): string {
+  return `${fmtBytes(bps)}/s`
 }
 
 function fmtUptime (sec: number | undefined | null): string {
@@ -176,10 +199,23 @@ const serverRows = computed(() => {
     { label: t('overview.server.heap'), value: `${fmtMb(s.heapMb)} · ${t('overview.server.alloc')} ${fmtMb(s.allocMb)}` },
     { label: t('overview.server.sys'), value: fmtMb(s.sysMb) },
     { label: t('overview.server.gc'), value: fmtNum(s.gcCount) },
+    { label: t('overview.server.network'), value: `↓ ${fmtRate(s.rxBps)} · ↑ ${fmtRate(s.txBps)}` },
+    { label: t('overview.server.netTotal'), value: `↓ ${fmtBytes(s.rxTotalBytes)} · ↑ ${fmtBytes(s.txTotalBytes)}` },
     { label: t('overview.server.goVersion'), value: s.goVersion || '—' },
     { label: t('overview.server.osArch'), value: s.osArch || '—' },
   ]
 })
+
+const cf = computed<CloudflareStats | null>(() => overview.value?.cloudflare ?? null)
+const cfConfigured = computed(() => !!cf.value?.configured)
+const cfDays = computed(() => cf.value?.days ?? [])
+const cfMax = computed(() => Math.max(1, ...cfDays.value.map(d => d.requests ?? 0)))
+
+function cfBar (v: number | undefined): number {
+  const n = Number(v ?? 0)
+  if (n <= 0) return 2
+  return Math.max(3, Math.min(100, (n / cfMax.value) * 100))
+}
 
 const recentAttacks = computed(() => overview.value?.recentAttacks ?? [])
 const onlineUsers = computed(() => online.value?.users ?? [])
@@ -204,7 +240,7 @@ function pctRatio (n: number | undefined | null): number {
           <span class="d-none d-sm-inline">{{ t('overview.autoRefresh') }}</span>
           <span class="d-sm-none">{{ autoRefresh ? '15s' : 'OFF' }}</span>
         </v-btn>
-        <v-btn variant="text" :loading="loading" @click="load()">{{ t('common.refresh') }}</v-btn>
+        <v-btn variant="text" :loading="loading || refreshingCf" @click="refreshAll()">{{ t('common.refresh') }}</v-btn>
       </div>
     </div>
 
@@ -384,6 +420,71 @@ function pctRatio (n: number | undefined | null): number {
           </v-card>
         </v-col>
       </v-row>
+
+      <v-card v-if="cfConfigured" variant="flat" class="mb-2">
+        <v-card-title class="d-flex flex-wrap align-center ga-2">
+          <v-icon icon="mdi-cloud-outline" size="20" />
+          <span class="text-subtitle-1 font-weight-medium">{{ t('overview.cf.title') }}</span>
+          <v-spacer />
+          <v-chip v-if="cf?.ok" size="x-small" color="success" variant="tonal">{{ cf?.today?.date || t('common.dash') }}</v-chip>
+          <v-chip v-else-if="cf?.pending" size="x-small" color="info" variant="tonal">{{ t('overview.cf.pending') }}</v-chip>
+          <v-chip v-else size="x-small" color="error" variant="tonal">{{ t('overview.cf.unavailable') }}</v-chip>
+          <span v-if="cf?.updatedAt" class="text-caption text-medium-emphasis">{{ t('overview.cf.updatedAt', { time: formatTime(cf.updatedAt) }) }}</span>
+        </v-card-title>
+        <v-card-text>
+          <v-alert v-if="cf && !cf.ok && !cf.pending" class="mb-3" density="compact" type="warning" variant="tonal" :text="t('overview.cf.unavailable')" />
+          <template v-if="cf?.ok">
+            <v-row dense class="mb-2">
+              <v-col cols="6" md="3">
+                <v-sheet color="surface-variant" rounded="lg" class="pa-3 h-100">
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.cf.todayRequests') }}</div>
+                  <div class="text-h6 font-weight-medium">{{ fmtNum(cf.requests) }}</div>
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.cf.yesterday', { n: fmtNum(cf.yesterday?.requests ?? 0) }) }}</div>
+                </v-sheet>
+              </v-col>
+              <v-col cols="6" md="3">
+                <v-sheet color="surface-variant" rounded="lg" class="pa-3 h-100">
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.cf.todayBytes') }}</div>
+                  <div class="text-h6 font-weight-medium">{{ fmtBytes(cf.bytes) }}</div>
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.cf.yesterday', { n: fmtBytes(cf.yesterday?.bytes ?? 0) }) }}</div>
+                </v-sheet>
+              </v-col>
+              <v-col cols="6" md="3">
+                <v-sheet color="surface-variant" rounded="lg" class="pa-3 h-100">
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.cf.cachedBytes') }}</div>
+                  <div class="text-h6 font-weight-medium">{{ fmtBytes(cf.cachedBytes) }}</div>
+                </v-sheet>
+              </v-col>
+              <v-col cols="6" md="3">
+                <v-sheet color="surface-variant" rounded="lg" class="pa-3 h-100">
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.cf.threats') }}</div>
+                  <div class="text-h6 font-weight-medium">{{ fmtNum(cf.threats) }}</div>
+                  <div class="text-caption text-medium-emphasis">{{ t('overview.cf.uniques') }}: {{ fmtNum(cf.uniques) }}</div>
+                </v-sheet>
+              </v-col>
+            </v-row>
+            <div class="text-caption text-medium-emphasis mb-1">{{ t('overview.cf.sevenDays') }}</div>
+            <div v-if="cfDays.length" class="d-flex align-end ga-1" style="height: 120px">
+              <div
+                v-for="d in cfDays"
+                :key="d.date"
+                class="flex-grow-1 d-flex flex-column align-center h-100"
+                :title="`${d.date}: ${fmtNum(d.requests)} · ${fmtBytes(d.bytes)} · ${t('overview.cf.threats')} ${fmtNum(d.threats)}`"
+              >
+                <span class="text-caption text-medium-emphasis">{{ d.requests }}</span>
+                <div class="flex-grow-1 d-flex align-end w-100 px-1">
+                  <div class="w-100 bg-primary rounded-t" :style="{ height: cfBar(d.requests) + '%' }" />
+                </div>
+                <span class="text-caption text-medium-emphasis">{{ shortDate(d.date) }}</span>
+              </div>
+            </div>
+          </template>
+          <div v-else class="text-center py-6">
+            <v-progress-circular v-if="cf?.pending" indeterminate color="primary" size="26" width="3" />
+            <div v-else class="text-caption text-medium-emphasis">{{ t('overview.cf.unavailable') }}</div>
+          </div>
+        </v-card-text>
+      </v-card>
 
       <v-row dense class="mb-2">
         <v-col cols="12" lg="6">
