@@ -8,6 +8,7 @@ func registerAuthRoutes(mux *http.ServeMux, a *App) {
 	mux.HandleFunc("GET /api/auth/captcha", a.handleCaptcha)
 	mux.HandleFunc("GET /api/auth/policy", a.handlePolicy)
 	mux.HandleFunc("POST /api/auth/email-code", a.handleEmailCode)
+	mux.HandleFunc("GET /api/auth/email-code/status", a.handleEmailCodeStatus)
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/auth/login-email", a.handleLoginEmail)
 	mux.HandleFunc("POST /api/auth/register", a.handleRegister)

@@ -656,4 +656,5 @@ var i18nTemplates = []i18nTemplate{
 	{Src: "你的验证码是：%s\n10 分钟内有效。若非本人操作请忽略本邮件。\r\n", Hant: "你的驗證碼是：%s\n10 分鐘內有效。若非本人操作請忽略本郵件。\r\n", En: "Your verification code is: %s\nIt is valid for 10 minutes. If you did not request this, please ignore this email.\r\n"},
 	{Src: "分片上传过于频繁，%d 秒后再试", Hant: "分片上傳過於頻繁，%d 秒後再試", En: "Chunk uploads too frequent. Try again in %d seconds."},
 	{Src: "测试邮件发送失败：%s", Hant: "測試郵件寄送失敗：%s", En: "Failed to send test email: %s"},
+	{Src: "发送太频繁，请 %d 秒后再试", Hant: "傳送太頻繁，請 %d 秒後再試", En: "Sent too frequently. Try again in %d seconds."},
 }

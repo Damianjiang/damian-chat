@@ -237,10 +237,16 @@
 
           <div class="d-flex align-center ga-2">
             <v-text-field
-              v-model="bindCode"
+              :model-value="bindCode"
+              autocomplete="one-time-code"
               class="flex-grow-1"
+              inputmode="numeric"
+              maxlength="8"
+              :error="bindCode.length > 0 && bindCode.length < 8"
+              :error-messages="bindCode.length > 0 && bindCode.length < 8 ? [t('account.email.code.invalid')] : []"
               :label="t('account.email.code')"
               :placeholder="t('account.email.code.ph')"
+              @update:model-value="v => bindCode = sanitizeEmailCode(v)"
             />
 
             <v-btn
@@ -268,7 +274,7 @@
           <v-btn variant="text" @click="emailDialog = false">{{ t('common.cancel') }}</v-btn>
           <v-btn
             color="primary"
-            :disabled="!emailValid || bindCode.trim().length !== 6 || bindPassword.length === 0"
+            :disabled="!emailValid || bindCode.trim().length !== 8 || bindPassword.length === 0"
             :loading="emailLoading"
             @click="bindEmailSubmit"
           >{{ t('account.email.bindBtn') }}</v-btn>
@@ -975,7 +981,14 @@
   const emailCodeLeft = ref(0)
   const emailCodeSending = ref(false)
   let emailCodeTimer: ReturnType<typeof setInterval> | null = null
+  let emailCodeDeadline = 0
+  let emailStatusTimer: ReturnType<typeof setTimeout> | null = null
   const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bindEmail.value.trim()))
+
+  // 邮箱验证码固定 8 位数字：过滤非数字并截断，避免多输字符后按钮静默禁用。
+  function sanitizeEmailCode (v: unknown): string {
+    return String(v ?? '').replace(/\D/g, '').slice(0, 8)
+  }
 
   const emailVerifyRef = ref<VerifyDialogExpose | null>(null)
   const emailChallenge = ref<ChallengeMode>('slider')
@@ -987,7 +1000,53 @@
     emailCaptcha = null
     emailDialog.value = true
     await loadChallengeMode(emailChallenge)
+    await restoreEmailCodeCooldown(bindEmail.value)
   }
+
+  function stopEmailCodeCountdown () {
+    if (emailCodeTimer) { clearInterval(emailCodeTimer); emailCodeTimer = null }
+    emailCodeDeadline = 0
+    emailCodeLeft.value = 0
+  }
+
+  function startEmailCodeCountdown (seconds = 60) {
+    const secs = Math.max(1, Math.ceil(Number(seconds) || 60))
+    emailCodeDeadline = Date.now() + secs * 1000
+    emailCodeLeft.value = secs
+    if (emailCodeTimer) clearInterval(emailCodeTimer)
+    emailCodeTimer = setInterval(() => {
+      const left = Math.ceil((emailCodeDeadline - Date.now()) / 1000)
+      if (left <= 0) {
+        stopEmailCodeCountdown()
+      } else {
+        emailCodeLeft.value = left
+      }
+    }, 250)
+  }
+
+  async function restoreEmailCodeCooldown (email: string) {
+    const em = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return
+    try {
+      const res = await api.get('/auth/email-code/status', { params: { email: em } })
+      const remain = Number(res.data?.cooldown ?? res.data?.retryAfter ?? 0)
+      if (remain <= 0) return
+      if (bindEmail.value.trim() !== em) return
+      startEmailCodeCountdown(remain)
+    } catch { /* 网络异常时保持当前状态 */ }
+  }
+
+  function scheduleRestoreEmailCooldown (email: string) {
+    if (emailStatusTimer) { clearTimeout(emailStatusTimer); emailStatusTimer = null }
+    stopEmailCodeCountdown()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return
+    emailStatusTimer = setTimeout(() => {
+      emailStatusTimer = null
+      void restoreEmailCodeCooldown(email)
+    }, 300)
+  }
+
+  watch(bindEmail, v => scheduleRestoreEmailCooldown(v))
 
   interface DeviceSession { id: string, device: string, lastIp: string, lastSeen: string, createdAt: string, current: boolean }
   const sessionsOpen = ref(false)
@@ -1045,18 +1104,6 @@
     }
   }
 
-  function startEmailCodeCountdown () {
-    emailCodeLeft.value = 60
-    if (emailCodeTimer) clearInterval(emailCodeTimer)
-    emailCodeTimer = setInterval(() => {
-      emailCodeLeft.value--
-      if (emailCodeLeft.value <= 0 && emailCodeTimer) {
-        clearInterval(emailCodeTimer)
-        emailCodeTimer = null
-      }
-    }, 1000)
-  }
-
   function sendBindEmailCode () {
     if (!emailValid.value || emailCodeLeft.value > 0 || emailCodeSending.value) return
     emailCaptcha = null
@@ -1085,17 +1132,19 @@
   async function sendBindEmailCodeWithHuman (token = '') {
     const cap = emailCaptcha
     try {
-      await api.post('/auth/email-code', {
+      const res = await api.post('/auth/email-code', {
         email: bindEmail.value.trim(),
         purpose: 'bind',
         ...(token ? { passToken: token } : { captchaId: cap?.captchaId, captcha: cap?.captcha }),
       })
       emailVerifyRef.value?.close()
       toast(t('account.email.code.sent'))
-      startEmailCodeCountdown()
+      startEmailCodeCountdown(Number(res.data?.cooldown ?? res.data?.retryAfter ?? 60))
     } catch (error: any) {
       const msg = error?.response?.data?.error ?? t('account.email.code.fail')
       toast(msg)
+      const retryAfter = Number(error?.response?.data?.retryAfter ?? error?.response?.data?.cooldown ?? 0)
+      if (retryAfter > 0) startEmailCodeCountdown(retryAfter)
       if (needsHumanVerify(error)) {
         const next = challengeFromError(error)
         if (next) emailChallenge.value = next
@@ -1110,7 +1159,7 @@
   }
 
   async function bindEmailSubmit () {
-    if (!emailValid.value || bindCode.value.trim().length !== 6 || emailLoading.value) return
+    if (!emailValid.value || bindCode.value.trim().length !== 8 || emailLoading.value) return
     if (!bindPassword.value) {
       toast(t('account.email.password.ph'))
       return
@@ -1383,5 +1432,6 @@
     if (devClickTimer) clearTimeout(devClickTimer)
 
     if (emailCodeTimer) { clearInterval(emailCodeTimer); emailCodeTimer = null }
+    if (emailStatusTimer) { clearTimeout(emailStatusTimer); emailStatusTimer = null }
   })
 </script>

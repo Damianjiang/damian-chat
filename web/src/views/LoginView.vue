@@ -142,10 +142,10 @@
                       :model-value="loginCode"
                       autocomplete="one-time-code"
                       class="flex-grow-1"
-                      maxlength="6"
+                      maxlength="8"
                       inputmode="numeric"
-                      :error="loginCode.length > 0 && loginCode.length < 6"
-                      :error-messages="loginCode.length > 0 && loginCode.length < 6 ? [t('login.code.invalid')] : []"
+                      :error="loginCode.length > 0 && loginCode.length < 8"
+                      :error-messages="loginCode.length > 0 && loginCode.length < 8 ? [t('login.code.invalid')] : []"
                       :label="t('login.email.code')"
                       :placeholder="t('login.email.code.ph')"
                       prepend-inner-icon="mdi-shield-lock-outline"
@@ -201,10 +201,10 @@
                     :model-value="regCode"
                     autocomplete="one-time-code"
                     class="flex-grow-1"
-                    maxlength="6"
+                    maxlength="8"
                     inputmode="numeric"
-                    :error="regCode.length > 0 && regCode.length < 6"
-                    :error-messages="regCode.length > 0 && regCode.length < 6 ? [t('login.code.invalid')] : []"
+                    :error="regCode.length > 0 && regCode.length < 8"
+                    :error-messages="regCode.length > 0 && regCode.length < 8 ? [t('login.code.invalid')] : []"
                     :label="t('login.reg.code')"
                     :placeholder="t('login.reg.code.ph')"
                     prepend-inner-icon="mdi-shield-lock-outline"
@@ -324,7 +324,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import VerifyDialog from '@/components/VerifyDialog.vue'
   import { api } from '@/lib/api'
@@ -440,7 +440,6 @@ import { setSiteName, siteName } from '@/lib/site'
   const loginCode = ref('')
   const loginCodeLeft = ref(0)
   const loginCodeSending = ref(false)
-  let loginCodeTimer: ReturnType<typeof setInterval> | null = null
   const loading = ref(false)
   const snack = ref(false)
   const snackMsg = ref('')
@@ -495,7 +494,7 @@ import { setSiteName, siteName } from '@/lib/site'
     if (loginMethod.value === 'email') {
       return smtpReady.value
         && loginEmailValid.value
-        && /^\d{6}$/.test(loginCode.value.trim())
+        && /^\d{8}$/.test(loginCode.value.trim())
     }
     return account.value.trim().length >= 3
       && password.value.length > 0
@@ -507,6 +506,7 @@ import { setSiteName, siteName } from '@/lib/site'
     if (next === 'email' && !loginEmail.value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account.value.trim())) {
       loginEmail.value = account.value.trim()
     }
+    if (next === 'email') void restoreCodeCooldown(loginEmail.value, 'login')
     passToken.value = ''
     pendingCaptcha = null
     verifySeq++
@@ -651,28 +651,79 @@ import { setSiteName, siteName } from '@/lib/site'
   const regEmail = ref('')
   const regCode = ref('')
 
-  // 邮箱验证码固定 6 位数字：输入/粘贴时统一过滤非数字并截断，避免多输字符后按钮静默禁用。
+  // 邮箱验证码固定 8 位数字：输入/粘贴时统一过滤非数字并截断，避免多输字符后按钮静默禁用。
   function sanitizeCode (v: unknown): string {
-    return String(v ?? '').replace(/\D/g, '').slice(0, 6)
+    return String(v ?? '').replace(/\D/g, '').slice(0, 8)
   }
 
   const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.value.trim()))
 
+  // 冷却倒计时以服务端下发/查询到的剩余秒数为准（基于截止时间戳计算，刷新页面后也能恢复）。
   const codeLeft = ref(0)
   const codeSending = ref(false)
   let codeTimer: ReturnType<typeof setInterval> | null = null
+  let codeDeadline = 0
+  let codeStatusTimer: ReturnType<typeof setTimeout> | null = null
+  let loginCodeStatusTimer: ReturnType<typeof setTimeout> | null = null
 
-  function startCodeCountdown () {
-    codeLeft.value = 60
+  function stopCodeCountdown () {
+    if (codeTimer) { clearInterval(codeTimer); codeTimer = null }
+    codeDeadline = 0
+    codeLeft.value = 0
+  }
+
+  function startCodeCountdown (seconds = 60) {
+    const secs = Math.max(1, Math.ceil(Number(seconds) || 60))
+    codeDeadline = Date.now() + secs * 1000
+    codeLeft.value = secs
     if (codeTimer) clearInterval(codeTimer)
     codeTimer = setInterval(() => {
-      codeLeft.value--
-      if (codeLeft.value <= 0 && codeTimer) {
-        clearInterval(codeTimer)
-        codeTimer = null
+      const left = Math.ceil((codeDeadline - Date.now()) / 1000)
+      if (left <= 0) {
+        stopCodeCountdown()
+      } else {
+        codeLeft.value = left
       }
-    }, 1000)
+    }, 250)
   }
+
+  async function restoreCodeCooldown (email: string, target: 'login' | 'register') {
+    const em = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return
+    try {
+      const res = await api.get('/auth/email-code/status', { params: { email: em } })
+      const remain = Number(res.data?.cooldown ?? res.data?.retryAfter ?? 0)
+      if (remain <= 0) return
+      // 仅当输入框仍是同一邮箱时应用，避免切换邮箱后串台
+      if (target === 'login') {
+        if (loginEmail.value.trim() !== em) return
+        startLoginCodeCountdown(remain)
+      } else {
+        if (regEmail.value.trim() !== em) return
+        startCodeCountdown(remain)
+      }
+    } catch { /* 网络异常时保持当前状态 */ }
+  }
+
+  function scheduleRestoreCooldown (email: string, target: 'login' | 'register') {
+    if (target === 'login') {
+      if (loginCodeStatusTimer) { clearTimeout(loginCodeStatusTimer); loginCodeStatusTimer = null }
+      stopLoginCodeCountdown()
+    } else {
+      if (codeStatusTimer) { clearTimeout(codeStatusTimer); codeStatusTimer = null }
+      stopCodeCountdown()
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return
+    const run = () => { void restoreCodeCooldown(email, target) }
+    if (target === 'login') {
+      loginCodeStatusTimer = setTimeout(() => { loginCodeStatusTimer = null; run() }, 300)
+    } else {
+      codeStatusTimer = setTimeout(() => { codeStatusTimer = null; run() }, 300)
+    }
+  }
+
+  watch(loginEmail, v => scheduleRestoreCooldown(v, 'login'))
+  watch(regEmail, v => scheduleRestoreCooldown(v, 'register'))
 
   function sendEmailCode () {
     if (!registerOpen.value || !emailValid.value || codeLeft.value > 0 || codeSending.value) return
@@ -685,7 +736,7 @@ import { setSiteName, siteName } from '@/lib/site'
   async function sendEmailCodeWithHuman (token = '') {
     const cap = pendingCaptcha
     try {
-      await api.post('/auth/email-code', {
+      const res = await api.post('/auth/email-code', {
         email: regEmail.value.trim(),
         purpose: 'register',
         ...(token ? { passToken: token } : { captchaId: cap?.captchaId, captcha: cap?.captcha }),
@@ -693,11 +744,13 @@ import { setSiteName, siteName } from '@/lib/site'
       verifyRef.value?.close()
       snackOkMsg.value = t('login.reg.code.sent')
       snackOk.value = true
-      startCodeCountdown()
+      startCodeCountdown(Number(res.data?.cooldown ?? res.data?.retryAfter ?? 60))
     } catch (error: any) {
       const msg = error?.response?.data?.error ?? t('login.reg.code.fail')
       snackMsg.value = msg
       snack.value = true
+      const retryAfter = Number(error?.response?.data?.retryAfter ?? error?.response?.data?.cooldown ?? 0)
+      if (retryAfter > 0) startCodeCountdown(retryAfter)
       handleVerifyFailure(error, msg)
     } finally {
       codeSending.value = false
@@ -705,16 +758,28 @@ import { setSiteName, siteName } from '@/lib/site'
     }
   }
 
-  function startLoginCodeCountdown () {
-    loginCodeLeft.value = 60
+  let loginCodeTimer: ReturnType<typeof setInterval> | null = null
+  let loginCodeDeadline = 0
+
+  function stopLoginCodeCountdown () {
+    if (loginCodeTimer) { clearInterval(loginCodeTimer); loginCodeTimer = null }
+    loginCodeDeadline = 0
+    loginCodeLeft.value = 0
+  }
+
+  function startLoginCodeCountdown (seconds = 60) {
+    const secs = Math.max(1, Math.ceil(Number(seconds) || 60))
+    loginCodeDeadline = Date.now() + secs * 1000
+    loginCodeLeft.value = secs
     if (loginCodeTimer) clearInterval(loginCodeTimer)
     loginCodeTimer = setInterval(() => {
-      loginCodeLeft.value--
-      if (loginCodeLeft.value <= 0 && loginCodeTimer) {
-        clearInterval(loginCodeTimer)
-        loginCodeTimer = null
+      const left = Math.ceil((loginCodeDeadline - Date.now()) / 1000)
+      if (left <= 0) {
+        stopLoginCodeCountdown()
+      } else {
+        loginCodeLeft.value = left
       }
-    }, 1000)
+    }, 250)
   }
 
   function sendLoginEmailCode () {
@@ -728,7 +793,7 @@ import { setSiteName, siteName } from '@/lib/site'
   async function sendLoginEmailCodeWithHuman (token = '') {
     const cap = pendingCaptcha
     try {
-      await api.post('/auth/email-code', {
+      const res = await api.post('/auth/email-code', {
         email: loginEmail.value.trim(),
         purpose: 'login',
         ...(token ? { passToken: token } : { captchaId: cap?.captchaId, captcha: cap?.captcha }),
@@ -736,11 +801,13 @@ import { setSiteName, siteName } from '@/lib/site'
       verifyRef.value?.close()
       snackOkMsg.value = t('login.email.code.sent')
       snackOk.value = true
-      startLoginCodeCountdown()
+      startLoginCodeCountdown(Number(res.data?.cooldown ?? res.data?.retryAfter ?? 60))
     } catch (error: any) {
       const msg = error?.response?.data?.error ?? t('login.reg.code.fail')
       snackMsg.value = msg
       snack.value = true
+      const retryAfter = Number(error?.response?.data?.retryAfter ?? error?.response?.data?.cooldown ?? 0)
+      if (retryAfter > 0) startLoginCodeCountdown(retryAfter)
       handleVerifyFailure(error, msg)
     } finally {
       loginCodeSending.value = false
@@ -768,7 +835,7 @@ import { setSiteName, siteName } from '@/lib/site'
   const validRegister = computed(() => {
     if (emailRegister.value) {
       return emailValid.value
-        && regCode.value.trim().length === 6
+        && regCode.value.trim().length === 8
         && regPassword.value.length >= 8
         && regPassword.value === regPassword2.value
     }
@@ -839,6 +906,8 @@ import { setSiteName, siteName } from '@/lib/site'
 
     if (codeTimer) { clearInterval(codeTimer); codeTimer = null }
     if (loginCodeTimer) { clearInterval(loginCodeTimer); loginCodeTimer = null }
+    if (codeStatusTimer) { clearTimeout(codeStatusTimer); codeStatusTimer = null }
+    if (loginCodeStatusTimer) { clearTimeout(loginCodeStatusTimer); loginCodeStatusTimer = null }
   })
 </script>
 

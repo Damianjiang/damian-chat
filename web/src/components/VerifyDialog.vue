@@ -60,6 +60,7 @@
             autocapitalize="characters"
             density="compact"
             hide-details
+            maxlength="8"
             :disabled="captchaSubmitting"
             :label="t('login.captcha')"
             :placeholder="t('login.captcha.ph')"

@@ -204,16 +204,69 @@ func TestValidEmailRejectsMalformedDomains(t *testing.T) {
 func TestEmailCodeLockoutSurvivesResend(t *testing.T) {
 	e := NewEmailCodeService(&App{Sec: &SecuritySettings{}})
 	key := emailCodeKey("register", "user@example.com")
-	e.codes[key] = &emailCodeEntry{Code: "123456", Purpose: "register", ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	e.codes[key] = &emailCodeEntry{Code: "12345678", Purpose: "register", ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	for i := 0; i < emailCodeMaxFails; i++ {
-		if got := e.Verify("user@example.com", "000000", "register"); got != "验证码错误" {
+		if got := e.Verify("user@example.com", "00000000", "register"); got != "验证码错误" {
 			t.Fatalf("attempt %d: unexpected message %q", i+1, got)
 		}
 	}
 	// 连续输错达到上限后，即使重新拿到新验证码也应处于锁定状态。
-	e.codes[key] = &emailCodeEntry{Code: "654321", Purpose: "register", ExpiresAt: time.Now().UTC().Add(time.Minute)}
-	if got := e.Verify("user@example.com", "654321", "register"); !strings.Contains(got, "次数过多") {
+	e.codes[key] = &emailCodeEntry{Code: "65432100", Purpose: "register", ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	if got := e.Verify("user@example.com", "65432100", "register"); !strings.Contains(got, "次数过多") {
 		t.Fatalf("locked account accepted a fresh code: %q", got)
+	}
+}
+
+func TestEmailCodeEightDigitsAndServerCooldown(t *testing.T) {
+	tmp := t.TempDir()
+	app := &App{
+		Sec:   &SecuritySettings{SmtpUser: "sender@qq.com", SmtpPass: "auth-code", SmtpHost: "smtp.qq.com", SmtpPort: 465},
+		Log:   NewLogService(tmp),
+		Guard: NewLoginGuard(),
+		Store: NewDataStore(),
+	}
+	defer app.Log.Close()
+	defer app.Store.Close()
+	app.EmailCodes = NewEmailCodeService(app)
+
+	const ip = "192.0.2.77"
+	if msg, retry := app.EmailCodes.Send("user@example.com", ip, "login", "zh-Hans", false); msg != "" || retry != 0 {
+		t.Fatalf("first send failed: msg=%q retry=%d", msg, retry)
+	}
+	key := emailCodeKey("login", "user@example.com")
+	app.EmailCodes.mu.Lock()
+	entry := app.EmailCodes.codes[key]
+	app.EmailCodes.mu.Unlock()
+	if entry == nil || len(entry.Code) != 8 {
+		t.Fatalf("email code should be 8 digits, got %+v", entry)
+	}
+	for _, c := range entry.Code {
+		if c < '0' || c > '9' {
+			t.Fatalf("non-digit code %q", entry.Code)
+		}
+	}
+	if remain := app.EmailCodes.Cooldown("user@example.com", ip); remain <= 0 || remain > 60 {
+		t.Fatalf("cooldown = %d, want 1..60", remain)
+	}
+	if remain := app.EmailCodes.Cooldown("user@example.com", "192.0.2.78"); remain != 0 {
+		t.Fatalf("other IP should not see cooldown, got %d", remain)
+	}
+	msg, retry := app.EmailCodes.Send("user@example.com", ip, "login", "zh-Hans", false)
+	if msg == "" || retry <= 0 || !strings.Contains(msg, "秒") {
+		t.Fatalf("second send should be throttled with retryAfter: msg=%q retry=%d", msg, retry)
+	}
+
+	// status 端点返回当前 IP 的剩余冷却秒数（刷新页面后据此恢复倒计时）
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/email-code/status?email=user@example.com", nil)
+	req.RemoteAddr = ip + ":4321"
+	rec := httptest.NewRecorder()
+	app.handleEmailCodeStatus(rec, req)
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if cd, _ := resp["cooldown"].(float64); cd <= 0 {
+		t.Fatalf("status endpoint cooldown = %v body=%s", resp["cooldown"], rec.Body.String())
 	}
 }
 
@@ -303,7 +356,7 @@ func TestEmailCodeAcceptsSliderPassToken(t *testing.T) {
 	// 合法滑块票据：通过人机验证并进入发送流程（login 用途对不存在邮箱静默成功，避免枚举账号）。
 	token := grantSliderPass(app, ip)
 	rec := post(map[string]any{"email": "user@example.com", "purpose": "login", "passToken": token})
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) || !strings.Contains(rec.Body.String(), `"cooldown":60`) {
 		t.Fatalf("valid passToken rejected: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 	// passToken 一次性：重复使用应被拒绝。

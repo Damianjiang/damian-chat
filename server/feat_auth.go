@@ -295,18 +295,17 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	deliver := true
 	switch purpose {
 	case "login":
 		// 仅向已注册且未停用的邮箱发送登录验证码；无论邮箱是否存在都返回相同结果，避免枚举账号。
-		// 只读索引查询，不再对全量用户表加独占锁。
+		// 不存在的邮箱仍走同一套冷却/限额记账（只是不真正发信），保证响应、倒计时与后续重发限制完全一致。
 		a.Store.RLock()
 		u := a.Store.FindUserByEmail(em)
 		exists, banned := u != nil, u != nil && u.Banned
 		a.Store.RUnlock()
 		if !exists || banned {
-			a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-code-skip", "purpose": purpose, "ip": ip})
-			ok(w, map[string]any{"ok": true})
-			return
+			deliver = false
 		}
 	case "register":
 		// 注册前先确认邮箱没有被占用，避免收完验证码才提示冲突
@@ -327,13 +326,36 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := a.EmailCodes.Send(em, ip, purpose, requestLang(r)); err != "" {
+	errMsg, retryAfter := a.EmailCodes.Send(em, ip, purpose, requestLang(r), deliver)
+	if errMsg != "" {
 		// SMTP 故障属服务端错误：只计 IP，不把用户输入的任意串计入账号防护
 		a.Guard.RecordFailure(ip, "", a.Sec)
-		fail(w, http.StatusBadRequest, err)
+		if retryAfter > 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":      localizeMessage(writerLang(w), errMsg),
+				"retryAfter": retryAfter,
+				"cooldown":   retryAfter,
+			})
+			return
+		}
+		fail(w, http.StatusBadRequest, errMsg)
 		return
 	}
-	ok(w, map[string]any{"ok": true})
+	ok(w, map[string]any{"ok": true, "cooldown": int(emailCodeCooldown.Seconds()), "expiresIn": int(emailCodeTTL.Seconds())})
+}
+
+// handleEmailCodeStatus 返回当前 IP 针对指定邮箱的剩余发送冷却秒数，供页面刷新后恢复倒计时。
+func (a *App) handleEmailCodeStatus(w http.ResponseWriter, r *http.Request) {
+	email := normalizeEmail(r.URL.Query().Get("email"))
+	if len(email) > 254 || !validEmail(email) {
+		ok(w, map[string]any{"cooldown": 0, "retryAfter": 0})
+		return
+	}
+	remain := 0
+	if a.EmailCodes != nil {
+		remain = a.EmailCodes.Cooldown(email, clientIP(r))
+	}
+	ok(w, map[string]any{"cooldown": remain, "retryAfter": remain})
 }
 
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {

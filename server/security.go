@@ -1808,6 +1808,7 @@ type EmailCodeService struct {
 	mu          sync.Mutex
 	codes       map[string]*emailCodeEntry
 	lastSend    map[string]time.Time
+	lastSendIP  map[string]time.Time
 	ipWindow    map[string]rlEntry
 	emailWindow map[string]rlEntry
 	ipDaily     map[string]*emailDailyEntry
@@ -1835,6 +1836,7 @@ type emailFailState struct {
 
 const (
 	emailCodeTTL      = 10 * time.Minute
+	emailCodeCooldown = 60 * time.Second
 	emailCodeMaxFails = 5
 	emailCodeLockout  = 30 * time.Minute
 )
@@ -1843,6 +1845,7 @@ func NewEmailCodeService(a *App) *EmailCodeService {
 	return &EmailCodeService{
 		codes:       map[string]*emailCodeEntry{},
 		lastSend:    map[string]time.Time{},
+		lastSendIP:  map[string]time.Time{},
 		ipWindow:    map[string]rlEntry{},
 		emailWindow: map[string]rlEntry{},
 		ipDaily:     map[string]*emailDailyEntry{},
@@ -1882,19 +1885,19 @@ func validEmailPurpose(purpose string) bool {
 	return purpose == "register" || purpose == "login" || purpose == "bind"
 }
 
-func (e *EmailCodeService) Send(email, ip, purpose, lang string) string {
+func (e *EmailCodeService) Send(email, ip, purpose, lang string, deliver bool) (string, int) {
 	if !validEmailPurpose(purpose) {
-		return "请求参数不正确"
+		return "请求参数不正确", 0
 	}
 	if !e.smtpReady() {
-		return "管理员尚未配置邮件服务（SMTP），请联系管理员"
+		return "管理员尚未配置邮件服务（SMTP），请联系管理员", 0
 	}
 	em := normalizeEmail(email)
 	if !validEmail(em) {
-		return "邮箱格式不正确"
+		return "邮箱格式不正确", 0
 	}
 	if (purpose == "register" || purpose == "bind") && e.app.Sec.BlockTempEmail && isDisposableEmail(em) {
-		return "不支持临时邮箱或一次性邮箱，请使用常用邮箱"
+		return "不支持临时邮箱或一次性邮箱，请使用常用邮箱", 0
 	}
 	e.mu.Lock()
 	now := time.Now().UTC()
@@ -1903,15 +1906,17 @@ func (e *EmailCodeService) Send(email, ip, purpose, lang string) string {
 		if now.Before(until) {
 			mins := int(math.Ceil(until.Sub(now).Minutes()))
 			e.mu.Unlock()
-			return "验证码错误次数过多，请 " + strconv.Itoa(maxInt(1, mins)) + " 分钟后再试"
+			return "验证码错误次数过多，请 " + strconv.Itoa(maxInt(1, mins)) + " 分钟后再试", 0
 		}
 		// 锁定期满：清空账号级失败计数，发放一套全新额度。
 		delete(e.lockedUntil, key)
 		delete(e.codeFails, key)
 	}
-	if last, ok := e.lastSend[em]; ok && now.Sub(last).Seconds() < 60 {
-		e.mu.Unlock()
-		return "发送太频繁，请 1 分钟后再试"
+	if last, ok := e.lastSend[em]; ok {
+		if remain := cooldownRemaining(last, now); remain > 0 {
+			e.mu.Unlock()
+			return fmt.Sprintf("发送太频繁，请 %d 秒后再试", remain), remain
+		}
 	}
 	w := e.ipWindow[ip]
 	if w.WindowStart.IsZero() || now.Sub(w.WindowStart).Hours() >= 1 {
@@ -1922,7 +1927,7 @@ func (e *EmailCodeService) Send(email, ip, purpose, lang string) string {
 	e.ipWindow[ip] = w
 	if w.Count > 10 {
 		e.mu.Unlock()
-		return "该 IP 发送验证码次数已达上限，请 1 小时后再试"
+		return "该 IP 发送验证码次数已达上限，请 1 小时后再试", 0
 	}
 	ew := e.emailWindow[em]
 	if ew.WindowStart.IsZero() || now.Sub(ew.WindowStart).Hours() >= 1 {
@@ -1933,7 +1938,7 @@ func (e *EmailCodeService) Send(email, ip, purpose, lang string) string {
 	e.emailWindow[em] = ew
 	if ew.Count > 6 {
 		e.mu.Unlock()
-		return "该邮箱获取验证码次数已达上限，请 1 小时后再试"
+		return "该邮箱获取验证码次数已达上限，请 1 小时后再试", 0
 	}
 	// 每 IP 每日邮箱验证码次数上限（后台可配置，默认 5 次；注册/登录成功后由调用方重置额度）
 	today := now.Local().Format("2006-01-02")
@@ -1945,32 +1950,68 @@ func (e *EmailCodeService) Send(email, ip, purpose, lang string) string {
 	limit := e.emailIPDailyLimit()
 	if daily.Count >= limit {
 		e.mu.Unlock()
-		return "该 IP 今日邮箱验证码次数已达上限，请明日再试"
+		return "该 IP 今日邮箱验证码次数已达上限，请明日再试", 0
 	}
 	var raw [4]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		e.mu.Unlock()
-		return "验证码生成失败，请稍后重试"
+		return "验证码生成失败，请稍后重试", 0
 	}
-	code := fmt.Sprintf("%06d", int(binary.BigEndian.Uint32(raw[:])%1000000))
+	// 邮箱验证码固定 8 位数字（与前端文案/输入限制一致）；取模范围 10^8。
+	code := fmt.Sprintf("%08d", int(binary.BigEndian.Uint32(raw[:])%100000000))
 	// 只更新码本身；codeFails 不随重发清零，避免「猜几次 → 重发 → 再猜」无限爆破。
 	e.codes[key] = &emailCodeEntry{Code: code, Purpose: purpose, ExpiresAt: now.Add(emailCodeTTL)}
 	e.lastSend[em] = now
+	e.lastSendIP[ip+"|"+em] = now
 	daily.Count++
 	e.mu.Unlock()
 
-	if err := sendSMTP(e.app.Sec, em, code, lang); err != nil {
-		e.mu.Lock()
-		delete(e.codes, key)
-		if cur := e.ipDaily[ip]; cur != nil && cur.Day == today && cur.Count > 0 {
-			cur.Count--
+	if deliver {
+		if err := sendSMTP(e.app.Sec, em, code, lang); err != nil {
+			e.mu.Lock()
+			delete(e.codes, key)
+			delete(e.lastSend, em)
+			delete(e.lastSendIP, ip+"|"+em)
+			if cur := e.ipDaily[ip]; cur != nil && cur.Day == today && cur.Count > 0 {
+				cur.Count--
+			}
+			e.mu.Unlock()
+			e.app.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-code-fail", "purpose": purpose, "error": err.Error(), "ip": ip})
+			return "验证码发送失败，请稍后重试或联系管理员检查邮件服务配置", 0
 		}
-		e.mu.Unlock()
-		e.app.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-code-fail", "purpose": purpose, "error": err.Error(), "ip": ip})
-		return "验证码发送失败，请稍后重试或联系管理员检查邮件服务配置"
 	}
-	e.app.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-code-sent", "purpose": purpose, "ip": ip})
-	return ""
+	result := "email-code-sent"
+	if !deliver {
+		result = "email-code-skip"
+	}
+	e.app.Log.Write("auth", map[string]any{"ts": Now(), "result": result, "purpose": purpose, "ip": ip})
+	return "", 0
+}
+
+func cooldownRemaining(last, now time.Time) int {
+	if last.IsZero() {
+		return 0
+	}
+	remain := int(math.Ceil(emailCodeCooldown.Seconds() - now.Sub(last).Seconds()))
+	if remain <= 0 {
+		return 0
+	}
+	if max := int(emailCodeCooldown.Seconds()); remain > max {
+		remain = max
+	}
+	return remain
+}
+
+// Cooldown 返回同一 IP 针对指定邮箱最近一次发送验证码后的剩余冷却秒数（页面刷新后恢复倒计时）。
+// 按「IP+邮箱」记录而非全局邮箱，避免被其他 IP 用来探测某邮箱是否刚发过验证码。
+func (e *EmailCodeService) Cooldown(email, ip string) int {
+	em := normalizeEmail(email)
+	if em == "" || ip == "" {
+		return 0
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cooldownRemaining(e.lastSendIP[ip+"|"+em], time.Now().UTC())
 }
 
 func (e *EmailCodeService) Verify(email, code, purpose string) string {
@@ -2028,6 +2069,11 @@ func (e *EmailCodeService) Prune() {
 	for k, v := range e.lastSend {
 		if now.Sub(v).Minutes() > 5 {
 			delete(e.lastSend, k)
+		}
+	}
+	for k, v := range e.lastSendIP {
+		if now.Sub(v).Minutes() > 5 {
+			delete(e.lastSendIP, k)
 		}
 	}
 	for k, v := range e.ipWindow {
