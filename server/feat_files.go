@@ -208,13 +208,37 @@ func ipHash(userId string) string {
 	return v
 }
 
-// signTicket 签发的下载票据同时绑定用户、IP 与登录会话 sid：
+// sidTag 把登录会话 ID 映射为不可逆短标签：票据 URL 里不出现原始 sid，避免通过访问日志/Referer 泄露会话标识。
+func sidTag(sid string) string {
+	if sid == "" {
+		return ""
+	}
+	h := hmac.New(sha256.New, ticketSecret)
+	_, _ = h.Write([]byte("sid|" + sid))
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+func isTicketSidTag(s string) bool {
+	if len(s) != 16 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// signTicket 签发的下载票据同时绑定用户、IP 与登录会话（以 sidTag 形式）：
 // 设备被踢下线或账号被封禁后，已签发的票据立即失效，而不是还能用满 5 分钟。
 func (a *App) signTicket(fileId, me, sid, ip string) string {
 	exp := Now().Add(ticketTtl).Unix()
 	uh := ipHash(me)
 	expStr := strconv.FormatInt(exp, 10)
-	return expStr + "." + uh + "." + sid + "." + ticketMac(fileId, expStr, uh, ticketIPDigest(ip), sid)
+	tag := sidTag(sid)
+	return expStr + "." + uh + "." + tag + "." + ticketMac(fileId, expStr, uh, ticketIPDigest(ip), tag)
 }
 
 func (a *App) verifyTicket(fileId, ticket, ip string) string {
@@ -229,11 +253,11 @@ func (a *App) verifyTicket(fileId, ticket, ip string) string {
 	if exp < time.Now().UTC().Unix() {
 		return ""
 	}
-	if parts[1] == "" || !IsFileId(parts[2]) {
+	if parts[1] == "" || !isTicketSidTag(parts[2]) {
 		return ""
 	}
-	sid := parts[2]
-	expected := ticketMac(fileId, parts[0], parts[1], ticketIPDigest(ip), sid)
+	tag := parts[2]
+	expected := ticketMac(fileId, parts[0], parts[1], ticketIPDigest(ip), tag)
 	if !fixedEquals(parts[3], expected) {
 		return ""
 	}
@@ -244,10 +268,16 @@ func (a *App) verifyTicket(fileId, ticket, ip string) string {
 		return ""
 	}
 	u, ok := a.Store.Users[uid]
-	if !ok || u.Banned || !a.Store.SessionActive(uid, sid) {
+	if !ok || u.Banned {
 		return ""
 	}
-	return uid
+	// 会话仍须处于活跃状态（与 SessionActive 同义，但票据里只保存 sid 的 HMAC 标签）。
+	for _, sess := range a.Store.LoginSessions[uid] {
+		if sess != nil && sess.Id != "" && sidTag(sess.Id) == tag {
+			return uid
+		}
+	}
+	return ""
 }
 
 func (a *App) recoverUserId(uidHash string) string {

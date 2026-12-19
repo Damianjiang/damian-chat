@@ -139,13 +139,17 @@
                   />
                   <div class="d-flex align-center ga-2 mb-1">
                     <v-text-field
-                      v-model="loginCode"
+                      :model-value="loginCode"
                       autocomplete="one-time-code"
                       class="flex-grow-1"
                       maxlength="6"
+                      inputmode="numeric"
+                      :error="loginCode.length > 0 && loginCode.length < 6"
+                      :error-messages="loginCode.length > 0 && loginCode.length < 6 ? [t('login.code.invalid')] : []"
                       :label="t('login.email.code')"
                       :placeholder="t('login.email.code.ph')"
                       prepend-inner-icon="mdi-shield-lock-outline"
+                      @update:model-value="v => loginCode = sanitizeCode(v)"
                       @keyup.enter="submit"
                     />
                     <v-btn
@@ -218,11 +222,17 @@
                 />
                 <div class="d-flex align-center ga-2 mb-2">
                   <v-text-field
-                    v-model="regCode"
+                    :model-value="regCode"
+                    autocomplete="one-time-code"
                     class="flex-grow-1"
+                    maxlength="6"
+                    inputmode="numeric"
+                    :error="regCode.length > 0 && regCode.length < 6"
+                    :error-messages="regCode.length > 0 && regCode.length < 6 ? [t('login.code.invalid')] : []"
                     :label="t('login.reg.code')"
                     :placeholder="t('login.reg.code.ph')"
                     prepend-inner-icon="mdi-shield-lock-outline"
+                    @update:model-value="v => regCode = sanitizeCode(v)"
                   />
                   <v-btn
                     :disabled="!registerOpen || !emailValid || codeLeft > 0"
@@ -647,6 +657,11 @@ import { setSiteName, siteName } from '@/lib/site'
   const emailRegister = computed(() => policyLoaded.value && registerMode.value === 'email')
   const regEmail = ref('')
   const regCode = ref('')
+
+  // 邮箱验证码固定 6 位数字：输入/粘贴时统一过滤非数字并截断，避免多输字符后按钮静默禁用。
+  function sanitizeCode (v: unknown): string {
+    return String(v ?? '').replace(/\D/g, '').slice(0, 6)
+  }
 
   const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.value.trim()))
 

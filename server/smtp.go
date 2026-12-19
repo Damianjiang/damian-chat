@@ -90,7 +90,7 @@ func validMailHeaderAddress(v string) bool {
 		return false
 	}
 	name := strings.TrimSpace(v[:lt])
-	if strings.ContainsAny(name, "<>") || len(name) > 128 {
+	if name == "" || strings.ContainsAny(name, "<>") || len(name) > 128 {
 		return false
 	}
 	return validEmail(strings.TrimSpace(v[lt+1 : len(v)-1]))
@@ -111,7 +111,7 @@ func validSMTPHost(h string) bool {
 	}
 	for i := 0; i < len(h); i++ {
 		c := h[i]
-		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '[' || c == ']' || c == ':'
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '[' || c == ']'
 		if !ok {
 			return false
 		}

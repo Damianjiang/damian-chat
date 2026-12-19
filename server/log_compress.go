@@ -17,14 +17,15 @@ func compressLogFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
 	tmp := dst + ".tmp"
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
+		_ = in.Close()
 		return err
 	}
 	gz, err := gzip.NewWriterLevel(out, gzip.BestSpeed)
 	if err != nil {
+		_ = in.Close()
 		_ = out.Close()
 		_ = os.Remove(tmp)
 		return err
@@ -38,6 +39,9 @@ func compressLogFile(src, dst string) error {
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
+	// 必须先关闭源文件句柄再删除/重命名：Windows 下打开中的文件无法删除，
+	// 否则归档成功但明文日志残留，后续每次写入都会因超限反复触发压缩。
+	_ = in.Close()
 	if err != nil {
 		_ = os.Remove(tmp)
 		return err
@@ -46,7 +50,10 @@ func compressLogFile(src, dst string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	_ = os.Remove(src)
+	if err := os.Remove(src); err != nil {
+		// 极端情况下无法删除旧文件时清空内容，避免它与归档重复并被继续追加。
+		_ = os.Truncate(src, 0)
+	}
 	return nil
 }
 

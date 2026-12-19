@@ -352,12 +352,14 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var user *User
 	var snapshot Time
 	var storedHash string
+	var banned bool
 	a.Store.Lock()
 	// 注册账号、绑定邮箱、大面号都可以用来登录（账号与邮箱不区分大小写）
 	user = a.Store.findUserByLoginAccountLocked(account)
 	if user != nil {
 		snapshot = user.PasswordChangedAt
 		storedHash = user.Password
+		banned = user.Banned
 	}
 	a.Store.Unlock()
 
@@ -373,7 +375,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 封禁检查在密码验证之后：无密码者探测不到账号状态
-	if user.Banned {
+	if banned {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "banned", "account": account, "ip": ip})
 		fail(w, http.StatusForbidden, "该账号已被管理员停用")
 		return
@@ -386,10 +388,12 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 改密 TOCTOU：密码验证期间用户改了密码 → 在途登录不得签发新会话
+	userID := user.Id
 	a.Store.Lock()
-	if !user.PasswordChangedAt.Equal(snapshot.Time) {
+	user = a.Store.Users[userID]
+	if user == nil || !user.PasswordChangedAt.Equal(snapshot.Time) {
 		a.Store.Unlock()
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "fail-stale-password", "user": user.Id, "account": account, "ip": ip, "ua": ua})
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "fail-stale-password", "user": userID, "account": account, "ip": ip, "ua": ua})
 		fail(w, http.StatusUnauthorized, "账号或密码错误，请重试")
 		return
 	}
@@ -397,7 +401,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		user.Password = upgradedHash
 		a.Store.MarkDirty()
 	}
-	sessions := a.Store.LoginSessions[user.Id]
+	sessions := a.Store.LoginSessions[userID]
 	newDevice := len(sessions) > 0
 	for _, s := range sessions {
 		if s.Device == ua {
@@ -409,14 +413,14 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	a.Guard.ResetAccount(account)
 	a.EmailCodes.ResetIPDaily(ip)
-	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "ok", "user": user.Id, "account": account, "ip": ip, "ua": ua, "newDevice": newDevice})
+	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "ok", "user": userID, "account": account, "ip": ip, "ua": ua, "newDevice": newDevice})
 	if newDevice {
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": user.Id, "ip": ip, "ua": ua})
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": userID, "ip": ip, "ua": ua})
 	}
 
-	access, refresh, _, cacheKey := a.issueSessionTokens(user.Id, ip, ua)
+	access, refresh, _, cacheKey := a.issueSessionTokens(userID, ip, ua)
 	if newDevice {
-		a.notifyAccountSecurity(user.Id, map[string]any{
+		a.notifyAccountSecurity(userID, map[string]any{
 			"type":   "new-device-login",
 			"device": ua,
 			"ip":     ip,
@@ -428,7 +432,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"accessToken": access,
 		"expiresIn":   7200,
 		"cacheKey":    cacheKey,
-		"user":        a.publicUserByID(user.Id),
+		"user":        a.publicUserByID(userID),
 	})
 }
 
@@ -530,7 +534,7 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 	if newDevice {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": userID, "ip": ip, "ua": ua})
 	}
-	access, refresh, _, cacheKey := a.issueSessionTokens(user.Id, ip, ua)
+	access, refresh, _, cacheKey := a.issueSessionTokens(userID, ip, ua)
 	if newDevice {
 		a.notifyAccountSecurity(userID, map[string]any{
 			"type":   "new-device-login",
@@ -544,7 +548,7 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 		"accessToken": access,
 		"expiresIn":   7200,
 		"cacheKey":    cacheKey,
-		"user":        a.publicUserByID(user.Id),
+		"user":        a.publicUserByID(userID),
 	})
 }
 

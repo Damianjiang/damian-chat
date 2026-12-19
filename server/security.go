@@ -1616,6 +1616,17 @@ func (l *LogService) Flush() {
 
 func (l *LogService) Dir() string { return l.dir }
 
+// Close 冲刷队列并关闭所有常驻日志句柄；之后若再写入会按需重新打开文件。
+func (l *LogService) Close() {
+	l.Flush()
+	l.mu.Lock()
+	for k, lf := range l.files {
+		_ = lf.f.Close()
+		delete(l.files, k)
+	}
+	l.mu.Unlock()
+}
+
 func (l *LogService) maxBytes(name string) int64 {
 	if name == "requests" {
 		return 1 << 20
