@@ -56,7 +56,7 @@ func (a *App) handleGuiShutdown(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "仅支持 POST")
 		return
 	}
-	if !isLoopbackIP(clientIP(r)) {
+	if !isLoopbackIP(remoteIP(r)) {
 		fail(w, http.StatusForbidden, "仅允许本机访问")
 		return
 	}

@@ -86,7 +86,7 @@ func serveStaticWithCache(w http.ResponseWriter, r *http.Request, full, urlPath 
 		var buf bytes.Buffer
 		gw := getGzipWriter(&buf)
 		_, _ = gw.Write(raw)
-		_ = gw.Close()
+		// putGzipWriter 内部会 Close 并归还，这里不再重复 Close。
 		putGzipWriter(gw)
 		entry = &staticCacheEntry{
 			modTime: st.ModTime(),
@@ -143,6 +143,7 @@ func (c *staticFileCache) lookup(key string, modTime time.Time, size int64) (*st
 			return e, true
 		}
 	}
+	// 异常兜底：entries 与 order 不一致时把该 key 补回 MRU 位置。
 	c.order = append([]string{key}, c.order...)
 	return e, true
 }
@@ -152,8 +153,17 @@ func (c *staticFileCache) insert(key string, e *staticCacheEntry) {
 	defer c.mu.Unlock()
 	if old, ok := c.entries[key]; ok {
 		c.bytes -= int64(len(old.body))
+		// 更新已有条目时同样提到 MRU，否则热点文件会长期留在 LRU 端被误淘汰。
+		for i, k := range c.order {
+			if k == key {
+				copy(c.order[1:i+1], c.order[:i])
+				c.order[0] = key
+				break
+			}
+		}
 	} else {
-		c.order = append(c.order, key)
+		// 新条目放 MRU 头部：淘汰从尾部取 LRU，避免刚压缩完的条目立刻被自己挤掉。
+		c.order = append([]string{key}, c.order...)
 	}
 	c.entries[key] = e
 	c.bytes += int64(len(e.body))

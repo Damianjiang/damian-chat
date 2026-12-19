@@ -143,15 +143,27 @@ func isTrustedProxyIP(ipStr string) bool {
 	return false
 }
 
-func clientIP(r *http.Request) string {
+// remoteIP 只取真实 TCP 对端地址，绝不被任何请求头影响。
+// 「仅本机访问」这类安全边界必须用它判断，不能让伪造头把外部请求伪装成 127.0.0.1。
+func remoteIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	remote := normalizeIPString(host)
-	if remote == "" {
-		remote = host
+	if ip := normalizeIPString(host); ip != "" {
+		return ip
 	}
+	return host
+}
+
+// trustProxyHeaders 仅当部署者显式声明「反代会覆盖这些头」时才启用，避免客户端伪造 IP 绕过防火墙/限速。
+func trustProxyHeaders() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("WX_TRUST_PROXY_HEADERS")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+func clientIP(r *http.Request) string {
+	remote := remoteIP(r)
 	if !isTrustedProxyIP(remote) {
 		return remote
 	}
@@ -169,11 +181,12 @@ func clientIP(r *http.Request) string {
 			return p
 		}
 	}
-	if xr := normalizeIPString(r.Header.Get("X-Real-IP")); xr != "" {
-		return xr
-	}
-	if cf := normalizeIPString(r.Header.Get("CF-Connecting-IP")); cf != "" {
-		return cf
+	if trustProxyHeaders() {
+		for _, name := range []string{"X-Real-IP", "CF-Connecting-IP"} {
+			if p := normalizeIPString(r.Header.Get(name)); p != "" && !isLoopbackIP(p) {
+				return p
+			}
+		}
 	}
 	return remote
 }

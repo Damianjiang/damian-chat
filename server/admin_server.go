@@ -51,7 +51,7 @@ func (a *App) adminConfigJS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 双重保险：仅允许本机环回访问；若浏览器跨站加载本脚本（Sec-Fetch-Site 非 same-origin/none）则拒绝。
-	if !isLoopbackIP(clientIP(r)) {
+	if !isLoopbackIP(remoteIP(r)) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

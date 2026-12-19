@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -60,6 +62,8 @@ type hubConn struct {
 	send   chan []byte
 	done   chan struct{}
 	once   sync.Once
+	// 入站帧的会话复核节流时间戳（Unix 秒），避免每帧都查一次会话表。
+	lastCheck int64
 	// writeMu 串行化所有写帧（writeLoop、readLoop 的 Pong/Close、踢下线事件可能并发写同一连接）。
 	writeMu sync.Mutex
 }
@@ -71,11 +75,29 @@ func (hc *hubConn) writeFrame(opcode int, payload []byte) error {
 	return writeWSFrame(hc.conn, payload, opcode)
 }
 
-func (hc *hubConn) queue(frame []byte) {
-	select {
-	case hc.send <- frame:
-	default:
+// writeFrames 把一批已排队帧拼成一次 TCP 写，显著降低广播风暴下的系统调用与排队延迟。
+func (hc *hubConn) writeFrames(opcode int, frames [][]byte) error {
+	if len(frames) == 0 {
+		return nil
 	}
+	hc.writeMu.Lock()
+	defer hc.writeMu.Unlock()
+	_ = hc.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	var buf []byte
+	for _, f := range frames {
+		buf = appendWSFrame(buf, f, opcode)
+	}
+	return writeAllConn(hc.conn, buf)
+}
+
+// 连接会话复核间隔：即使客户端长期不发帧，后台守护也会在 30 秒内兜底断开。
+func (hc *hubConn) sessionCheckDue() bool {
+	now := time.Now().Unix()
+	last := atomic.LoadInt64(&hc.lastCheck)
+	if now-last < 30 {
+		return false
+	}
+	return atomic.CompareAndSwapInt64(&hc.lastCheck, last, now)
 }
 
 func (hc *hubConn) close() {
@@ -178,6 +200,8 @@ func (h *Hub) negotiate(w http.ResponseWriter, r *http.Request) {
 	h.pendingByUser[userID] = userPending + 1
 	h.mu.Unlock()
 
+	// 一次性连接令牌不得被浏览器或中间代理缓存复用。
+	w.Header().Set("Cache-Control", "no-store")
 	ok(w, map[string]any{
 		"negotiateVersion": 1,
 		"connectionId":     token,
@@ -217,33 +241,21 @@ func (h *Hub) serveChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 在升级握手之前校验 negotiate 签发的连接令牌归属，避免向未授权方下发 101，也避免他人令牌被恶意尝试提前消耗。
-	connID := r.URL.Query().Get("id")
-	if connID != "" {
-		h.mu.Lock()
-		p, pok := h.pending[connID]
-		if !pok {
-			h.mu.Unlock()
-			fail(w, http.StatusUnauthorized, "连接令牌无效或已过期")
-			return
-		}
-		if p.userID != userID {
-			h.mu.Unlock()
-			fail(w, http.StatusForbidden, "连接令牌不属于当前用户")
-			return
-		}
-		if Now().Time.Sub(p.at.Time) > hubPendingTTL {
-			delete(h.pending, connID)
-			if h.pendingByUser[p.userID] > 0 {
-				h.pendingByUser[p.userID]--
-				if h.pendingByUser[p.userID] == 0 {
-					delete(h.pendingByUser, p.userID)
-				}
-			}
-			h.mu.Unlock()
-			fail(w, http.StatusUnauthorized, "连接令牌无效或已过期")
-			return
-		}
+	// 实时连接必须经 negotiate 签发一次性令牌：空 id 直接建连会绕过协商限流与令牌归属校验。
+	// 同时复核令牌对应的登录会话仍然有效，避免用已被踢下线的会话挂上长期 WS。
+	connID := strings.TrimSpace(r.URL.Query().Get("id"))
+	if connID == "" {
+		fail(w, http.StatusUnauthorized, "连接令牌无效或已过期")
+		return
+	}
+	h.mu.Lock()
+	p, pok := h.pending[connID]
+	if !pok {
+		h.mu.Unlock()
+		fail(w, http.StatusUnauthorized, "连接令牌无效或已过期")
+		return
+	}
+	consumePending := func() {
 		delete(h.pending, connID)
 		if h.pendingByUser[p.userID] > 0 {
 			h.pendingByUser[p.userID]--
@@ -252,8 +264,19 @@ func (h *Hub) serveChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		h.mu.Unlock()
-		sid = p.sid
 	}
+	if p.userID != userID {
+		h.mu.Unlock()
+		fail(w, http.StatusForbidden, "连接令牌不属于当前用户")
+		return
+	}
+	expired := Now().Time.Sub(p.at.Time) > hubPendingTTL
+	consumePending()
+	if expired || p.sid == "" || !h.connSessionValid(userID, p.sid) {
+		fail(w, http.StatusUnauthorized, "连接令牌无效或已过期")
+		return
+	}
+	sid = p.sid
 
 	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		fail(w, http.StatusBadRequest, "需要 WebSocket 升级")
@@ -298,10 +321,6 @@ func (h *Hub) serveChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if connID == "" {
-		connID = newID()
-	}
-
 	abort := func() { h.closeConnection(connID) }
 	a.Store.MarkConnected(connID, userID, abort, sid)
 	if !a.Store.RegisterConnectionWithinCaps(connID, userID, a.HubMaxConnections, a.HubMaxPerUser) {
@@ -315,12 +334,13 @@ func (h *Hub) serveChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hc := &hubConn{
-		id:     connID,
-		userID: userID,
-		sid:    sid,
-		conn:   conn,
-		send:   make(chan []byte, 32),
-		done:   make(chan struct{}),
+		id:        connID,
+		userID:    userID,
+		sid:       sid,
+		conn:      conn,
+		send:      make(chan []byte, 128),
+		done:      make(chan struct{}),
+		lastCheck: time.Now().Unix(),
 	}
 	h.mu.Lock()
 	h.conns[connID] = hc
@@ -394,7 +414,18 @@ func (h *Hub) writeLoop(hc *hubConn) {
 	for {
 		select {
 		case frame := <-hc.send:
-			if err := hc.writeFrame(wsText, frame); err != nil {
+			// 一次排空当前积压帧并合并为单次 TCP 写：群聊广播风暴时明显降低排队延迟。
+			batch := [][]byte{frame}
+			for len(batch) < 64 {
+				select {
+				case f := <-hc.send:
+					batch = append(batch, f)
+				default:
+					goto flush
+				}
+			}
+		flush:
+			if err := hc.writeFrames(wsText, batch); err != nil {
 				return
 			}
 		case <-ticker.C:
@@ -483,14 +514,29 @@ func (h *Hub) readLoop(hc *hubConn, br *bufio.Reader) {
 }
 
 func (h *Hub) handleInbound(hc *hubConn, payload []byte) {
+	// 长连接不会重走 HTTP 鉴权：收到客户端帧时按间隔复核会话，失效立刻断开，
+	// 避免过期令牌/被禁用账号继续收发实时事件。
+	if hc.sessionCheckDue() && !h.connSessionValid(hc.userID, hc.sid) {
+		hc.close()
+		return
+	}
 	parsed := 0
-	for _, raw := range strings.Split(string(payload), "\x1e") {
+	// 逐段扫描分隔符，不把整帧转成字符串再 Split 成海量切片（1MB 帧可放大出上百万个字符串）。
+	for len(payload) > 0 {
 		if parsed >= 64 {
 			// 单帧最多处理 64 条 SignalR 消息，防止 1MB 帧内塞满分隔符做解析放大攻击。
 			return
 		}
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
+		var raw []byte
+		if i := bytes.IndexByte(payload, 0x1e); i >= 0 {
+			raw = payload[:i]
+			payload = payload[i+1:]
+		} else {
+			raw = payload
+			payload = nil
+		}
+		raw = bytes.TrimSpace(raw)
+		if len(raw) == 0 {
 			continue
 		}
 		parsed++
@@ -500,7 +546,7 @@ func (h *Hub) handleInbound(hc *hubConn, payload []byte) {
 			Arguments    []json.RawMessage `json:"arguments"`
 			InvocationID string            `json:"invocationId"`
 		}
-		if err := json.Unmarshal([]byte(raw), &msg); err != nil {
+		if err := json.Unmarshal(raw, &msg); err != nil {
 			continue
 		}
 		switch msg.Type {
@@ -521,7 +567,7 @@ func (h *Hub) handleInvocation(hc *hubConn, target string, args []json.RawMessag
 		h.handleSendTyping(hc, args)
 	default:
 		if invocationID != "" {
-			hc.queue(hubCompletionErrorFrame(invocationID, "Unknown hub method '"+target+"'"))
+			deliverFrames([]*hubConn{hc}, hubCompletionErrorFrame(invocationID, "Unknown hub method '"+target+"'"))
 		}
 	}
 }
@@ -549,10 +595,10 @@ func (h *Hub) handleSendTyping(hc *hubConn, args []json.RawMessage) {
 	h.mu.Unlock()
 
 	s := h.app.Store
-	s.Lock()
+	s.RLock()
 	conv, ok := s.Conversations[convID]
 	if !ok || !s.CanAccessConversation(convID, userID) {
-		s.Unlock()
+		s.RUnlock()
 		return
 	}
 	var memberIDs []string
@@ -569,7 +615,7 @@ func (h *Hub) handleSendTyping(hc *hubConn, args []json.RawMessage) {
 			}
 		}
 	}
-	s.Unlock()
+	s.RUnlock()
 
 	var targets []string
 	for _, uid := range memberIDs {
@@ -582,11 +628,11 @@ func (h *Hub) handleSendTyping(hc *hubConn, args []json.RawMessage) {
 
 func (h *Hub) sendPresenceToRelated(userID string, online bool) {
 	s := h.app.Store
-	s.Lock()
+	s.RLock()
 	audience := s.presenceAudienceLocked(userID)
 	u := s.Users[userID]
 	visible := online && u != nil && privacyOn(u, "showOnline")
-	s.Unlock()
+	s.RUnlock()
 
 	var targets []string
 	for _, uid := range audience {
@@ -599,14 +645,14 @@ func (h *Hub) sendPresenceToRelated(userID string, online bool) {
 
 func (h *Hub) sendPresenceSnapshotToConnection(userID, connID string) {
 	s := h.app.Store
-	s.Lock()
+	s.RLock()
 	audience := s.presenceAudienceLocked(userID)
 	snap := make(map[string]bool, len(audience))
 	for _, uid := range audience {
 		u := s.Users[uid]
 		snap[uid] = u != nil && privacyOn(u, "showOnline") && s.userOnlineLocked(uid)
 	}
-	s.Unlock()
+	s.RUnlock()
 	h.SendToConnections([]string{connID}, "PresenceSnapshot", snap)
 }
 
@@ -707,27 +753,28 @@ func readWSFrame(br *bufio.Reader) (op int, fin bool, payload []byte, err error)
 }
 
 func writeWSFrame(conn net.Conn, payload []byte, opcode int) error {
-	header := make([]byte, 0, 10)
-	header = append(header, 0x80|byte(opcode))
+	return writeAllConn(conn, appendWSFrame(nil, payload, opcode))
+}
+
+// appendWSFrame 把一帧追加到缓冲区，供批处理一次写出多个帧。
+func appendWSFrame(buf, payload []byte, opcode int) []byte {
+	buf = append(buf, 0x80|byte(opcode))
 	n := len(payload)
 	switch {
 	case n < 126:
-		header = append(header, byte(n))
+		buf = append(buf, byte(n))
 	case n < 1<<16:
-		header = append(header, 126, byte(n>>8), byte(n))
+		buf = append(buf, 126, byte(n>>8), byte(n))
 	default:
-		header = append(header, 127)
+		buf = append(buf, 127)
 		var l [8]byte
 		binary.BigEndian.PutUint64(l[:], uint64(n))
-		header = append(header, l[:]...)
-	}
-	if err := writeAllConn(conn, header); err != nil {
-		return err
+		buf = append(buf, l[:]...)
 	}
 	if n > 0 {
-		return writeAllConn(conn, payload)
+		buf = append(buf, payload...)
 	}
-	return nil
+	return buf
 }
 
 func writeAllConn(conn net.Conn, b []byte) error {

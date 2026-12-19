@@ -154,10 +154,23 @@ func imageMagicMatch(data []byte, ext string) bool {
 	return false
 }
 
+// 票据密钥持久化到 data 目录（0600）：服务重启后已签发但未过期的下载链接仍然可用，
+// 避免升级/重启导致聊天里的图片和文件链接集体失效；票据本身仍受 5 分钟 TTL 与会话校验约束。
 var ticketSecret = func() []byte {
+	fp := filepath.Join(dataDir(), "ticket.secret")
+	if b, err := os.ReadFile(fp); err == nil {
+		if s := strings.TrimSpace(string(b)); len(s) >= 32 {
+			return []byte(s)
+		}
+	}
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
-	return b
+	secret := hex.EncodeToString(b)
+	_ = os.MkdirAll(filepath.Dir(fp), 0o700)
+	if err := writeFileAtomic(fp, []byte(secret)); err == nil {
+		restrictToOwner(fp)
+	}
+	return []byte(secret)
 }()
 
 const ticketTtl = 5 * time.Minute
@@ -166,9 +179,9 @@ var uidHashMemo = map[string]string{}
 var uidHashReverse = map[string]string{}
 var memoMu sync.Mutex
 
-func ticketMac(fileId, exp, uidHash, ipDigest string) string {
+func ticketMac(fileId, exp, uidHash, ipDigest, sid string) string {
 	h := hmac.New(sha256.New, ticketSecret)
-	_, _ = h.Write([]byte(fileId + "|" + exp + "|" + uidHash + "|" + ipDigest))
+	_, _ = h.Write([]byte(fileId + "|" + exp + "|" + uidHash + "|" + ipDigest + "|" + sid))
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -195,16 +208,18 @@ func ipHash(userId string) string {
 	return v
 }
 
-func (a *App) signTicket(fileId, me, ip string) string {
+// signTicket 签发的下载票据同时绑定用户、IP 与登录会话 sid：
+// 设备被踢下线或账号被封禁后，已签发的票据立即失效，而不是还能用满 5 分钟。
+func (a *App) signTicket(fileId, me, sid, ip string) string {
 	exp := Now().Add(ticketTtl).Unix()
 	uh := ipHash(me)
 	expStr := strconv.FormatInt(exp, 10)
-	return expStr + "." + uh + "." + ticketMac(fileId, expStr, uh, ticketIPDigest(ip))
+	return expStr + "." + uh + "." + sid + "." + ticketMac(fileId, expStr, uh, ticketIPDigest(ip), sid)
 }
 
 func (a *App) verifyTicket(fileId, ticket, ip string) string {
-	parts := strings.SplitN(ticket, ".", 3)
-	if len(parts) != 3 {
+	parts := strings.SplitN(ticket, ".", 4)
+	if len(parts) != 4 {
 		return ""
 	}
 	exp, err := strconv.ParseInt(parts[0], 10, 64)
@@ -214,11 +229,12 @@ func (a *App) verifyTicket(fileId, ticket, ip string) string {
 	if exp < time.Now().UTC().Unix() {
 		return ""
 	}
-	if parts[1] == "" {
+	if parts[1] == "" || !IsFileId(parts[2]) {
 		return ""
 	}
-	expected := ticketMac(fileId, parts[0], parts[1], ticketIPDigest(ip))
-	if !fixedEquals(parts[2], expected) {
+	sid := parts[2]
+	expected := ticketMac(fileId, parts[0], parts[1], ticketIPDigest(ip), sid)
+	if !fixedEquals(parts[3], expected) {
 		return ""
 	}
 	a.Store.Lock()
@@ -228,7 +244,7 @@ func (a *App) verifyTicket(fileId, ticket, ip string) string {
 		return ""
 	}
 	u, ok := a.Store.Users[uid]
-	if !ok || u.Banned {
+	if !ok || u.Banned || !a.Store.SessionActive(uid, sid) {
 		return ""
 	}
 	return uid
@@ -477,7 +493,7 @@ func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	ok(w, map[string]any{
 		"id":           id,
-		"url":          "/api/files/" + id + "?t=" + a.signTicket(id, me, clientIP(r)),
+		"url":          "/api/files/" + id + "?t=" + a.signTicket(id, me, currentSid(r), clientIP(r)),
 		"kind":         kind,
 		"ext":          ext,
 		"size":         hdr.Size,
@@ -494,6 +510,11 @@ func asQuotaError(err error) *StorageQuotaExceededError {
 }
 
 func (a *App) handleFileTicket(w http.ResponseWriter, r *http.Request) {
+	// 票据只能签发给已登录且会话有效的用户；不依赖上层路由的 protected 判定。
+	me := requireUserID(w, r)
+	if me == "" {
+		return
+	}
 	id := r.PathValue("id")
 	var meta *FileMeta
 	a.Store.Lock()
@@ -503,11 +524,11 @@ func (a *App) handleFileTicket(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !a.canReadFile(meta, currentUserID(r)) {
+	if !a.canReadFile(meta, me) {
 		http.NotFound(w, r)
 		return
 	}
-	ok(w, map[string]any{"url": "/api/files/" + id + "?t=" + a.signTicket(id, currentUserID(r), clientIP(r))})
+	ok(w, map[string]any{"url": "/api/files/" + id + "?t=" + a.signTicket(id, me, currentSid(r), clientIP(r))})
 }
 
 func (a *App) handleFileDownload(w http.ResponseWriter, r *http.Request) {

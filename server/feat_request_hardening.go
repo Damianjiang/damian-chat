@@ -235,5 +235,14 @@ func isHTTPSRequest(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}
+	// X-Forwarded-Proto 可被调用方伪造；只在请求确实来自可信反代时采信，
+	// 否则 Cookie 的 Secure 标记可能被降级。
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if !isTrustedProxyIP(normalizeIPString(host)) {
+		return false
+	}
 	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
 }

@@ -40,7 +40,9 @@ type StoreSnapshot struct {
 }
 
 type DataStore struct {
-	mu sync.Mutex
+	// 读写锁：在线状态、会话、连接索引、消息历史等高频只读路径用 RLock，
+	// 避免每个 API 请求与每条实时帧都排队抢独占锁造成聊天延迟。
+	mu sync.RWMutex
 
 	Users          map[string]*User
 	Contacts       map[string][]*Contact
@@ -62,6 +64,9 @@ type DataStore struct {
 	msgById    map[string]*Message
 	fileRefs   map[string]map[string]bool
 	loginIndex map[string]string
+	// lower(email) -> userId 的只读缓存；条目每次命中都用 Users 复核，
+	// 改邮箱/删号等导致的脏条目会自动淘汰重建，无需在所有写路径手动维护。
+	emailIdx sync.Map
 
 	persistMu sync.Mutex
 	saveSeq   uint64
@@ -107,8 +112,10 @@ func NewDataStore() *DataStore {
 	return s
 }
 
-func (s *DataStore) Lock()   { s.mu.Lock() }
-func (s *DataStore) Unlock() { s.mu.Unlock() }
+func (s *DataStore) Lock()    { s.mu.Lock() }
+func (s *DataStore) Unlock()  { s.mu.Unlock() }
+func (s *DataStore) RLock()   { s.mu.RLock() }
+func (s *DataStore) RUnlock() { s.mu.RUnlock() }
 
 func newConversation(id string) *Conversation {
 	return &Conversation{
@@ -821,6 +828,30 @@ func (s *DataStore) GetOrCreatePairConversation(a, b string) *Conversation {
 	return conv
 }
 
+// FindUserByEmail 按规范化邮箱查用户：命中缓存 O(1)，冷启动/脏条目退化为一次全表扫描并回填。
+// 返回的是 Store 内部指针，调用方须在 RLock 期间使用，不要跨锁持有。
+func (s *DataStore) FindUserByEmail(email string) *User {
+	em := normalizeEmail(email)
+	if em == "" {
+		return nil
+	}
+	if v, ok := s.emailIdx.Load(em); ok {
+		if uid, ok := v.(string); ok {
+			if u := s.Users[uid]; u != nil && strings.EqualFold(u.Email, em) {
+				return u
+			}
+		}
+		s.emailIdx.Delete(em)
+	}
+	for _, u := range s.Users {
+		if u != nil && strings.EqualFold(u.Email, em) {
+			s.emailIdx.Store(em, u.Id)
+			return u
+		}
+	}
+	return nil
+}
+
 func (s *DataStore) CanAccessConversation(conversationId, userId string) bool {
 	if conversationId == systemNoticeConvID {
 		return userId != ""
@@ -1289,8 +1320,8 @@ func (s *DataStore) KickConnections(userId string) int {
 }
 
 func (s *DataStore) ConnectionsOf(userId string) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	set := s.connByUser[userId]
 	if len(set) == 0 {
 		return []string{}
@@ -1305,8 +1336,8 @@ func (s *DataStore) ConnectionsOf(userId string) []string {
 }
 
 func (s *DataStore) AllConnectionIDs() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]string, 0, len(s.Connections))
 	for k := range s.Connections {
 		out = append(out, k)
@@ -1324,8 +1355,8 @@ func (s *DataStore) userOnlineLocked(userId string) bool {
 }
 
 func (s *DataStore) IsUserOnline(userId string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.userOnlineLocked(userId)
 }
 
@@ -1382,8 +1413,8 @@ func (s *DataStore) visibleOnlineLocked(viewer, target string) bool {
 }
 
 func (s *DataStore) OnlineUsers() []OnlineUser {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	latest := map[string]Time{}
 	first := map[string]Time{}
 	for _, c := range s.Connections {

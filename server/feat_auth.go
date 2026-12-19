@@ -100,9 +100,14 @@ func (a *App) ensureCacheKeyLocked(u *User) string {
 	return u.CacheKey
 }
 
-func (a *App) issueSessionTokens(u *User, ip, ua string) (access, refresh, sid, cacheKey string) {
+func (a *App) issueSessionTokens(userID, ip, ua string) (access, refresh, sid, cacheKey string) {
 	a.Store.Lock()
 	defer a.Store.Unlock()
+	// 在锁内按 ID 重新取用户指针，避免调用方传入跨锁指针造成并发读写竞争。
+	u := a.Store.Users[userID]
+	if u == nil {
+		return "", "", "", ""
+	}
 	sid = newGUID()
 	access, refresh = CreateTokens(u, sid)
 	a.Store.BindSession(u.Id, sid, refresh, ua, ip)
@@ -113,6 +118,17 @@ func (a *App) issueSessionTokens(u *User, ip, ua string) (access, refresh, sid, 
 	}
 	cacheKey = a.ensureCacheKeyLocked(u)
 	return
+}
+
+// publicUserByID 在读锁内生成用户视图快照，供解锁后响应使用。
+func (a *App) publicUserByID(userID string) map[string]any {
+	a.Store.RLock()
+	defer a.Store.RUnlock()
+	u := a.Store.Users[userID]
+	if u == nil {
+		return map[string]any{}
+	}
+	return publicAuthUser(u)
 }
 
 func publicAuthUser(u *User) map[string]any {
@@ -254,17 +270,12 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 
 	switch purpose {
 	case "login":
-		// 仅向已注册且未停用的邮箱发送登录验证码；无论邮箱是否存在都返回相同结果，避免枚举账号
-		exists, banned := false, false
-		a.Store.Lock()
-		for _, u := range a.Store.Users {
-			if strings.EqualFold(u.Email, em) {
-				exists = true
-				banned = u.Banned
-				break
-			}
-		}
-		a.Store.Unlock()
+		// 仅向已注册且未停用的邮箱发送登录验证码；无论邮箱是否存在都返回相同结果，避免枚举账号。
+		// 只读索引查询，不再对全量用户表加独占锁。
+		a.Store.RLock()
+		u := a.Store.FindUserByEmail(em)
+		exists, banned := u != nil, u != nil && u.Banned
+		a.Store.RUnlock()
 		if !exists || banned {
 			a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-code-skip", "purpose": purpose, "ip": ip})
 			ok(w, map[string]any{"ok": true})
@@ -403,7 +414,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": user.Id, "ip": ip, "ua": ua})
 	}
 
-	access, refresh, _, cacheKey := a.issueSessionTokens(user, ip, ua)
+	access, refresh, _, cacheKey := a.issueSessionTokens(user.Id, ip, ua)
 	if newDevice {
 		a.notifyAccountSecurity(user.Id, map[string]any{
 			"type":   "new-device-login",
@@ -417,7 +428,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"accessToken": access,
 		"expiresIn":   7200,
 		"cacheKey":    cacheKey,
-		"user":        publicAuthUser(user),
+		"user":        a.publicUserByID(user.Id),
 	})
 }
 
@@ -467,16 +478,14 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.Store.Lock()
-	var user *User
-	for _, u := range a.Store.Users {
-		if strings.EqualFold(u.Email, email) {
-			user = u
-			break
-		}
+	a.Store.RLock()
+	user := a.Store.FindUserByEmail(email)
+	userIDFound := ""
+	if user != nil {
+		userIDFound = user.Id
 	}
-	a.Store.Unlock()
-	if user == nil {
+	a.Store.RUnlock()
+	if userIDFound == "" {
 		a.Guard.RecordFailure(ip, email, a.Sec)
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-login-fail", "account": email, "ip": ip, "ua": ua})
 		fail(w, http.StatusUnauthorized, "邮箱或验证码错误")
@@ -490,13 +499,13 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a.Store.Lock()
-	user = a.Store.Users[user.Id]
+	user = a.Store.Users[userIDFound]
 	if user == nil || !strings.EqualFold(user.Email, email) || user.Banned {
 		banned := user != nil && user.Banned
 		a.Store.Unlock()
 		a.Guard.RecordFailure(ip, email, a.Sec)
 		if banned {
-			a.Log.Write("auth", map[string]any{"ts": Now(), "result": "banned", "user": user.Id, "account": email, "ip": ip})
+			a.Log.Write("auth", map[string]any{"ts": Now(), "result": "banned", "user": userIDFound, "account": email, "ip": ip})
 			fail(w, http.StatusForbidden, "该账号已被管理员停用")
 			return
 		}
@@ -521,7 +530,7 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 	if newDevice {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "new-device-login", "user": userID, "ip": ip, "ua": ua})
 	}
-	access, refresh, _, cacheKey := a.issueSessionTokens(user, ip, ua)
+	access, refresh, _, cacheKey := a.issueSessionTokens(user.Id, ip, ua)
 	if newDevice {
 		a.notifyAccountSecurity(userID, map[string]any{
 			"type":   "new-device-login",
@@ -535,7 +544,7 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 		"accessToken": access,
 		"expiresIn":   7200,
 		"cacheKey":    cacheKey,
-		"user":        publicAuthUser(user),
+		"user":        a.publicUserByID(user.Id),
 	})
 }
 
@@ -622,16 +631,16 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 	passwordHash := HashPassword(req.Password)
 
 	var user *User
-	conflict := ""
-	a.Store.Lock()
-	// 唯一性校验覆盖 注册账号 / 邮箱 / 大面号 三个字段，全部不区分大小写，防止互相覆盖或重名顶替。
 	checkAccount := account
 	if emailMode {
 		checkAccount = ""
 	}
-	conflict = a.Store.identifierConflictLocked(checkAccount, email, "")
+	// 先在读锁下做冲突检查，再在锁外校验邮箱验证码：避免独占锁内再套一层验证码锁，
+	// 高注册并发时不会互相排队拖慢整个服务。
+	a.Store.RLock()
+	conflict := a.Store.identifierConflictLocked(checkAccount, email, "")
+	a.Store.RUnlock()
 	if conflict != "" {
-		a.Store.Unlock()
 		a.Guard.RecordFailure(ip, account, a.Sec)
 		fail(w, http.StatusConflict, conflict)
 		return
@@ -639,10 +648,18 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if emailMode {
 		// 邮箱验证码必须属于本次注册的邮箱；放在冲突检查之后校验，失败时不会白白消耗验证码。
 		if codeErr := a.EmailCodes.Verify(email, req.EmailCode, "register"); codeErr != "" {
-			a.Store.Unlock()
 			fail(w, http.StatusBadRequest, codeErr)
 			return
 		}
+	}
+	a.Store.Lock()
+	// 唯一性复检（TOCTOU）：覆盖 注册账号 / 邮箱 / 大面号 三个字段，全部不区分大小写。
+	conflict = a.Store.identifierConflictLocked(checkAccount, email, "")
+	if conflict != "" {
+		a.Store.Unlock()
+		a.Guard.RecordFailure(ip, account, a.Sec)
+		fail(w, http.StatusConflict, conflict)
+		return
 	}
 	user = a.Store.RegisterUserHashed(account, passwordHash)
 	if email != "" {
@@ -662,13 +679,13 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 	a.EmailCodes.ResetIPDaily(ip)
 	a.Log.Write("auth", map[string]any{"ts": Now(), "result": "register-ok", "user": user.Id, "account": account, "ip": ip, "ua": ua})
 
-	access, refresh, _, cacheKey := a.issueSessionTokens(user, ip, ua)
+	access, refresh, _, cacheKey := a.issueSessionTokens(user.Id, ip, ua)
 	setRefreshCookie(w, r, refresh)
 	ok(w, map[string]any{
 		"accessToken": access,
 		"expiresIn":   7200,
 		"cacheKey":    cacheKey,
-		"user":        publicAuthUser(user),
+		"user":        a.publicUserByID(user.Id),
 	})
 }
 

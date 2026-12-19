@@ -142,13 +142,13 @@ const (
 )
 
 func sweepExpiredChunkSessions() {
+	// 整段清扫放在同一把锁内，避免后台维护线程与上传 init 并发时重复扫描/重复删除。
 	chunkSweepMu.Lock()
+	defer chunkSweepMu.Unlock()
 	if !chunkLastSweep.IsZero() && time.Since(chunkLastSweep) < 5*time.Minute {
-		chunkSweepMu.Unlock()
 		return
 	}
 	chunkLastSweep = time.Now()
-	chunkSweepMu.Unlock()
 	tmpDir := chunkTmpDir()
 	entries, err := os.ReadDir(tmpDir)
 	if err != nil {
@@ -159,12 +159,21 @@ func sweepExpiredChunkSessions() {
 		if !e.IsDir() {
 			continue
 		}
-		dir := filepath.Join(tmpDir, e.Name())
-		s, err := loadChunkSession(dir)
-		if err != nil {
+		// 只处理本项目生成的 32 位 hex 会话目录，避免误删其它数据。
+		if !IsFileId(e.Name()) {
 			continue
 		}
-		if s.CreatedAt.Time.Before(cutoff) {
+		dir := filepath.Join(tmpDir, e.Name())
+		s, err := loadChunkSession(dir)
+		if err == nil {
+			// 未完成会话按 meta 创建时间判定；已完成的会话目录在合并成功后立即删除。
+			if s.CreatedAt.Time.Before(cutoff) {
+				_ = os.RemoveAll(dir)
+			}
+			continue
+		}
+		// meta.json 缺失/损坏的孤儿目录（如初始化写到一半崩溃）：按目录修改时间兜底清理。
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
 			_ = os.RemoveAll(dir)
 		}
 	}
@@ -561,7 +570,7 @@ func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	ok(w, map[string]any{
 		"id":           id,
-		"url":          "/api/files/" + id + "?t=" + a.signTicket(id, me, clientIP(r)),
+		"url":          "/api/files/" + id + "?t=" + a.signTicket(id, me, currentSid(r), clientIP(r)),
 		"kind":         s.Kind,
 		"ext":          s.Ext,
 		"size":         s.Size,

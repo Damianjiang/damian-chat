@@ -367,9 +367,12 @@ func (h *HoneypotService) LogEvent(ip, ua, method, path, lure string, delayMs in
 	_ = os.MkdirAll(h.dir, 0o700)
 
 	if st, err := os.Stat(h.eventsPath); err == nil && st.Size() > 5*1024*1024 {
-		archive := h.eventsPath + ".1"
+		archive := h.eventsPath + ".1.gz"
 		_ = os.Remove(archive)
-		_ = os.Rename(h.eventsPath, archive)
+		_ = os.Remove(h.eventsPath + ".1")
+		if err := compressLogFile(h.eventsPath, archive); err != nil {
+			_ = os.Rename(h.eventsPath, h.eventsPath+".1")
+		}
 	}
 	if canaries == nil {
 		canaries = []string{}
@@ -408,15 +411,8 @@ func (h *HoneypotService) Events(limit int) []map[string]any {
 		ts  time.Time
 	}
 	items := make([]scored, 0, 64)
-	for _, p := range []string{h.eventsPath, h.eventsPath + ".1"} {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
-			if strings.TrimSpace(line) == "" {
-				continue
-			}
+	for _, p := range logArchivePaths(h.eventsPath) {
+		for _, line := range readLogLines(p) {
 			var o honeyEventRec
 			if json.Unmarshal([]byte(line), &o) != nil {
 				continue

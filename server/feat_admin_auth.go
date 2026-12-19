@@ -562,7 +562,7 @@ func adminTokenFromRequest(r *http.Request) string {
 
 func (a *App) adminPerm(perm string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.AdminAuth == nil || !isLoopbackIP(clientIP(r)) {
+		if a.AdminAuth == nil || !isLoopbackIP(remoteIP(r)) {
 			fail(w, http.StatusForbidden, "仅允许本机访问管理后台")
 			return
 		}
@@ -620,7 +620,7 @@ func (a *App) adminAuthRateLimited(w http.ResponseWriter, ip, scope string, limi
 }
 
 func (a *App) handleAdminAuthBootstrap(w http.ResponseWriter, r *http.Request) {
-	if !isLoopbackIP(clientIP(r)) {
+	if !isLoopbackIP(remoteIP(r)) {
 		fail(w, http.StatusForbidden, "仅允许本机访问管理后台")
 		return
 	}
@@ -630,7 +630,7 @@ func (a *App) handleAdminAuthBootstrap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAdminAuthCaptcha(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
+	ip := remoteIP(r)
 	if !isLoopbackIP(ip) {
 		fail(w, http.StatusForbidden, "仅允许本机访问管理后台")
 		return
@@ -660,7 +660,7 @@ type adminLoginReq struct {
 }
 
 func (a *App) handleAdminAuthLogin(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
+	ip := remoteIP(r)
 	if !isLoopbackIP(ip) {
 		fail(w, http.StatusForbidden, "仅允许本机访问管理后台")
 		return

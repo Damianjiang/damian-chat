@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const MinDownloadBytesPerSec int64 = 1 << 20
@@ -351,18 +352,25 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 }
 
 func (f *FileStore) CleanupExpired() int {
-	cutoff := Now().AddDate(0, 0, -f.Config.KeepDays)
+	now := Now()
+	cutoff := now.AddDate(0, 0, -f.Config.KeepDays)
+	// 写入中断残留的 .tmp 只保留 1 小时：既不会误删正在写入的文件，也不会永久堆积。
+	tmpCutoff := now.Add(-time.Hour)
 	removed := 0
 
 	var toDelete, orphans []string
 
 	f.app.Store.Lock()
 	refSet := referencedFileIdSetLocked(f.app.Store)
+	// 用路径引用计数代替「每删一个文件就全表扫一遍」，清理复杂度从 O(n²) 降到 O(n)。
+	pathRefs := make(map[string]int, len(f.app.Store.Files))
 	for _, m := range f.app.Store.Files {
-		if m.CreatedAt.After(cutoff) {
-			continue
+		if m != nil && m.Path != "" {
+			pathRefs[m.Path]++
 		}
-		if refSet[m.Id] {
+	}
+	for _, m := range f.app.Store.Files {
+		if m == nil || m.CreatedAt.After(cutoff) || refSet[m.Id] {
 			continue
 		}
 		delete(f.app.Store.Files, m.Id)
@@ -372,43 +380,35 @@ func (f *FileStore) CleanupExpired() int {
 			}
 		}
 		f.onFileRemoved(m)
-		sharedPath := false
-		for _, other := range f.app.Store.Files {
-			if other != nil && other.Path == m.Path {
-				sharedPath = true
-				break
+		if m.Path != "" {
+			pathRefs[m.Path]--
+			if pathRefs[m.Path] <= 0 {
+				delete(pathRefs, m.Path)
+				toDelete = append(toDelete, m.Path)
 			}
-		}
-		if !sharedPath {
-			toDelete = append(toDelete, m.Path)
 		}
 		removed++
 	}
 
-	usedPaths := map[string]bool{}
-	for _, m := range f.app.Store.Files {
-		if m != nil && m.Path != "" {
-			usedPaths[m.Path] = true
-		}
-	}
 	if entries, err := os.ReadDir(f.dir()); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
 				continue
 			}
 			name := e.Name()
+			p := filepath.Join(f.dir(), name)
 			if strings.HasSuffix(name, ".tmp") {
+				if info, err := e.Info(); err == nil && info.ModTime().Before(tmpCutoff) {
+					orphans = append(orphans, p)
+				}
 				continue
 			}
 			id := strings.TrimSuffix(name, filepath.Ext(name))
-			if len(id) != 32 {
+			if len(id) != 32 || pathRefs[p] > 0 {
 				continue
 			}
 			if _, ok := f.app.Store.Files[id]; !ok {
-				p := filepath.Join(f.dir(), name)
-				if !usedPaths[p] {
-					orphans = append(orphans, p)
-				}
+				orphans = append(orphans, p)
 			}
 		}
 	}
@@ -421,11 +421,12 @@ func (f *FileStore) CleanupExpired() int {
 		tryDelete(p)
 	}
 	f.PersistFiles()
-	if removed > 0 {
+	if removed > 0 || len(orphans) > 0 {
 		f.app.Log.Write("auth", map[string]any{
-			"ts":       Now(),
+			"ts":       now,
 			"result":   "files-cleanup",
 			"removed":  removed,
+			"orphans":  len(orphans),
 			"keepDays": f.Config.KeepDays,
 		})
 	}
@@ -660,8 +661,8 @@ func (fs *FeedbackStore) Delete(id string) string {
 			return "删除失败，请稍后再试"
 		}
 	}
-	if archive := fs.path + ".1"; fileExists(archive) {
-		_ = os.Remove(archive)
+	for _, p := range []string{fs.path + ".1", fs.path + ".1.gz"} {
+		_ = os.Remove(p)
 	}
 	return ""
 }
@@ -671,20 +672,20 @@ func (fs *FeedbackStore) rotateIfLarge() {
 	if err != nil || info.Size() <= feedbackMaxBytes {
 		return
 	}
-	archive := fs.path + ".1"
-	if fileExists(archive) {
-		_ = os.Remove(archive)
+	archive := fs.path + ".1.gz"
+	_ = os.Remove(archive)
+	_ = os.Remove(fs.path + ".1")
+	if err := compressLogFile(fs.path, archive); err != nil {
+		_ = os.Rename(fs.path, fs.path+".1")
 	}
-	_ = os.Rename(fs.path, archive)
 }
 
 func (fs *FeedbackStore) feedbackFiles() []string {
 	var out []string
-	if fileExists(fs.path) {
-		out = append(out, fs.path)
-	}
-	if archive := fs.path + ".1"; fileExists(archive) {
-		out = append(out, archive)
+	for _, p := range logArchivePaths(fs.path) {
+		if fileExists(p) {
+			out = append(out, p)
+		}
 	}
 	return out
 }
@@ -717,11 +718,7 @@ func readFeedbackFile(path string) []*FeedbackItem {
 }
 
 func readLines(path string) []string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	return strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	return readLogLines(path)
 }
 
 func truncateStr(s string, max int) string {

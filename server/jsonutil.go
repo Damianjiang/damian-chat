@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -23,6 +24,37 @@ func lowerFirst(s string) string {
 
 var timeType = reflect.TypeOf(time.Time{})
 var ownTimeType = reflect.TypeOf(Time{})
+
+// 结构体字段名只与类型有关，缓存元数据避免每次响应都重新读 tag、做字符串切分。
+type camelField struct {
+	name  string
+	index int
+}
+
+var camelFieldCache sync.Map // reflect.Type -> []camelField
+
+func camelFields(rt reflect.Type) []camelField {
+	if v, ok := camelFieldCache.Load(rt); ok {
+		return v.([]camelField)
+	}
+	fields := make([]camelField, 0, rt.NumField())
+	for i := 0; i < rt.NumField(); i++ {
+		f := rt.Field(i)
+		if f.PkgPath != "" || f.Tag.Get("json") == "-" || f.Type.Kind() == reflect.Func {
+			continue
+		}
+		name := ""
+		if tag := f.Tag.Get("json"); tag != "" {
+			name = strings.Split(tag, ",")[0]
+		}
+		if name == "" {
+			name = lowerFirst(f.Name)
+		}
+		fields = append(fields, camelField{name: name, index: i})
+	}
+	camelFieldCache.Store(rt, fields)
+	return fields
+}
 
 func camelize(v any) any {
 	if v == nil {
@@ -51,29 +83,10 @@ func camelizeValue(rv reflect.Value) any {
 	}
 	switch rv.Kind() {
 	case reflect.Struct:
-		out := make(map[string]any, rv.NumField())
-		rt := rv.Type()
-		for i := 0; i < rv.NumField(); i++ {
-			f := rt.Field(i)
-			if f.PkgPath != "" {
-				continue
-			}
-			tag := f.Tag.Get("json")
-			if tag == "-" {
-				continue
-			}
-			name := ""
-			if tag != "" {
-				name = strings.Split(tag, ",")[0]
-			}
-			if name == "" {
-				name = lowerFirst(f.Name)
-			}
-			val := rv.Field(i)
-			if val.Kind() == reflect.Func {
-				continue
-			}
-			out[name] = camelizeValue(val)
+		fields := camelFields(rv.Type())
+		out := make(map[string]any, len(fields))
+		for _, f := range fields {
+			out[f.name] = camelizeValue(rv.Field(f.index))
 		}
 		return out
 	case reflect.Slice, reflect.Array:

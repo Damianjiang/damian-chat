@@ -83,17 +83,26 @@ func (a *App) handleMessageHistory(w http.ResponseWriter, r *http.Request) {
 		take = 100
 	}
 
-	a.Store.Lock()
-	defer a.Store.Unlock()
-
-	if !a.Store.CanAccessConversation(convId, me) {
+	// 高频繁忙接口：只在锁内取快照，JSON 序列化与网络写放到锁外，避免慢客户端拖住全局存储锁。
+	s := a.Store
+	if convId == systemNoticeConvID {
+		s.Lock()
+	} else {
+		s.RLock()
+	}
+	if !s.CanAccessConversation(convId, me) {
+		if convId == systemNoticeConvID {
+			s.Unlock()
+		} else {
+			s.RUnlock()
+		}
 		notFound(w)
 		return
 	}
 	if convId == systemNoticeConvID {
-		a.Store.EnsureSystemConversationLocked()
+		s.EnsureSystemConversationLocked()
 	}
-	list := a.Store.MessagesOf(convId)
+	list := s.MessagesOf(convId)
 	if convId == systemNoticeConvID {
 		visible := make([]*Message, 0, len(list))
 		for _, m := range list {
@@ -105,8 +114,8 @@ func (a *App) handleMessageHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var watermark Time
-	if conv0, ok := a.Store.Conversations[convId]; ok && (conv0.Kind == "private" || conv0.Kind == "system") {
-		watermark = a.Store.ConvFlagsFor(conv0, me).ClearBeforeAt
+	if conv0, ok := s.Conversations[convId]; ok && (conv0.Kind == "private" || conv0.Kind == "system") {
+		watermark = s.ConvFlagsFor(conv0, me).ClearBeforeAt
 	}
 
 	snapshot := func(src []*Message) []Message {
@@ -123,45 +132,51 @@ func (a *App) handleMessageHistory(w http.ResponseWriter, r *http.Request) {
 		return out
 	}
 
+	var out []Message
 	if beforeId == "" {
 		tail := take
 		if tail > len(list) {
 			tail = len(list)
 		}
-		ok(w, snapshot(list[len(list)-tail:]))
-		return
-	}
-
-	// 游标定位：优先按消息指针/Id 精确定位（时间戳同精度重复时不至于分页错位），找不到再按时间兜底。
-	before := a.Store.GetMessageById(beforeId)
-	if before == nil || before.ConversationId != convId || !messageVisibleToUser(before, me) {
-		ok(w, []Message{})
-		return
-	}
-	idx := -1
-	for i, m := range list {
-		if m == before {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		for i, m := range list {
-			if m.CreatedAt.Time.Equal(before.CreatedAt.Time) {
-				idx = i
-				break
+		out = snapshot(list[len(list)-tail:])
+	} else {
+		// 游标定位：优先按消息指针/Id 精确定位（时间戳同精度重复时不至于分页错位），找不到再按时间兜底。
+		before := s.GetMessageById(beforeId)
+		if before == nil || before.ConversationId != convId || !messageVisibleToUser(before, me) {
+			out = []Message{}
+		} else {
+			idx := -1
+			for i, m := range list {
+				if m == before {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				for i, m := range list {
+					if m.CreatedAt.Time.Equal(before.CreatedAt.Time) {
+						idx = i
+						break
+					}
+				}
+			}
+			if idx < 0 {
+				out = []Message{}
+			} else {
+				start := idx - take
+				if start < 0 {
+					start = 0
+				}
+				out = snapshot(list[start:idx])
 			}
 		}
 	}
-	if idx < 0 {
-		ok(w, []Message{})
-		return
+	if convId == systemNoticeConvID {
+		s.Unlock()
+	} else {
+		s.RUnlock()
 	}
-	start := idx - take
-	if start < 0 {
-		start = 0
-	}
-	ok(w, snapshot(list[start:idx]))
+	ok(w, out)
 }
 
 func (a *App) handleSendMessage(w http.ResponseWriter, r *http.Request) {
@@ -700,30 +715,35 @@ func pollExists(g *Group, pollId string) bool {
 }
 
 func (a *App) memberConnections(convId string) []string {
-	a.Store.Lock()
-	conv, ok := a.Store.Conversations[convId]
+	s := a.Store
+	s.RLock()
+	defer s.RUnlock()
+	conv, ok := s.Conversations[convId]
 	var memberIds []string
-	isSystem := false
-	if ok {
-		if conv.Kind == "system" {
-			isSystem = true
-		} else if conv.Kind == "private" {
+	isSystem := ok && conv.Kind == "system"
+	if ok && !isSystem {
+		if conv.Kind == "private" {
 			memberIds = append(memberIds, conv.Members...)
-		} else if g, ok := a.Store.Groups[conv.MemberId]; ok {
+		} else if g, gok := s.Groups[conv.MemberId]; gok {
 			for _, m := range g.Members {
 				memberIds = append(memberIds, m.UserId)
 			}
 		}
 	}
-	a.Store.Unlock()
-
-	if isSystem {
-		return a.Store.AllConnectionIDs()
-	}
-
 	var conns []string
+	if isSystem {
+		conns = make([]string, 0, len(s.Connections))
+		for id := range s.Connections {
+			conns = append(conns, id)
+		}
+		return conns
+	}
 	for _, uid := range memberIds {
-		conns = append(conns, a.Store.ConnectionsOf(uid)...)
+		for id := range s.connByUser[uid] {
+			if _, alive := s.Connections[id]; alive {
+				conns = append(conns, id)
+			}
+		}
 	}
 	return conns
 }

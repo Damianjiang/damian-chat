@@ -1064,7 +1064,7 @@ func mwUserInvalidation(app *App, next http.Handler) http.Handler {
 		}
 
 		reject := false
-		app.Store.Lock()
+		app.Store.RLock()
 		u, ok := app.Store.Users[sub]
 		if !ok || u.Banned {
 			reject = true
@@ -1082,7 +1082,7 @@ func mwUserInvalidation(app *App, next http.Handler) http.Handler {
 				reject = true
 			}
 		}
-		app.Store.Unlock()
+		app.Store.RUnlock()
 
 		if reject {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "登录已失效，请重新登录"})

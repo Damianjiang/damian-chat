@@ -172,7 +172,7 @@ func main() {
 	adminSrv := newAdminServer(app, adminWebPath)
 
 	go backgroundMaintenance(app)
-	startSysSampler()
+	startSysSampler(app)
 
 	fmt.Printf("大面聊天 Go 后端已启动：http://%s （前端目录 %s）\n", addr, webRoot)
 	fmt.Printf("Web 管理后台已启动：http://%s （静态目录 %s，仅本机回环可访问）\n", adminAddr, adminWebPath)
@@ -212,6 +212,9 @@ func main() {
 			app.FW.SaveNow()
 		}
 		app.Store.Close()
+		if app.Log != nil {
+			app.Log.Flush()
+		}
 	}()
 
 	serveErr := srv.Serve(ln)
@@ -609,12 +612,13 @@ func serveStaticFile(w http.ResponseWriter, r *http.Request, full, urlPath strin
 
 func backgroundMaintenance(app *App) {
 	lastLogPurge := time.Now()
-	first := time.After(15 * time.Minute)
+	// 首次 15 分钟后执行，之后每 30 分钟一轮；用固定 ticker 避免循环里反复创建 timer。
+	first := time.NewTimer(15 * time.Minute)
+	defer first.Stop()
+	<-first.C
+	ticker := time.NewTicker(30 * time.Minute)
+	defer ticker.Stop()
 	for {
-		select {
-		case <-first:
-		case <-time.After(30 * time.Minute):
-		}
 		func() {
 			defer func() { _ = recover() }()
 			app.Store.PruneOldMessages(7 * 24 * time.Hour)
@@ -625,10 +629,13 @@ func backgroundMaintenance(app *App) {
 				app.FW.SaveNow()
 			}
 			app.Files.CleanupExpired()
+			// 未完成的分片上传会话与残留临时目录一并纳入定期清理。
+			sweepExpiredChunkSessions()
 			if time.Since(lastLogPurge) > 24*time.Hour {
 				lastLogPurge = time.Now()
 				app.Log.PurgeOlderThan(7 * 24 * time.Hour)
 			}
 		}()
+		<-ticker.C
 	}
 }

@@ -998,7 +998,7 @@ var (
 	safeFileNameRe  = regexp.MustCompile(`^[^\x00-\x1f<>:"|?*\\/]+$`)
 	forwardFileIdRe = regexp.MustCompile(`^[a-f0-9]{32}$`)
 	fileIdRe        = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	emailPattern    = regexp.MustCompile(`^[^@\s]{1,64}@[^@\s]{1,255}\.[A-Za-z]{2,24}$`)
+	emailPattern    = regexp.MustCompile(`^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,255}\.[A-Za-z]{2,24}$`)
 )
 
 func IsWxId(s string) bool {
@@ -1238,7 +1238,26 @@ func ParseForwardJson(raw string) (string, bool) {
 }
 
 func validEmail(email string) bool {
-	return strings.TrimSpace(email) != "" && len(email) <= 254 && emailPattern.MatchString(email)
+	if strings.TrimSpace(email) == "" || len(email) > 254 || !emailPattern.MatchString(email) {
+		return false
+	}
+	at := strings.LastIndexByte(email, '@')
+	if at < 0 {
+		return false
+	}
+	local, domain := email[:at], email[at+1:]
+	if strings.Contains(local, "..") || strings.HasPrefix(local, ".") || strings.HasSuffix(local, ".") {
+		return false
+	}
+	if strings.Contains(domain, "..") || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
+		return false
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
@@ -1549,17 +1568,50 @@ type logFile struct {
 	size int64
 }
 
+type logEntry struct {
+	name    string
+	data    []byte
+	barrier chan struct{}
+}
+
 type LogService struct {
 	dir    string
 	mu     sync.Mutex
 	warned map[string]bool
 	files  map[string]*logFile
+	// 有界异步队列：请求日志不再同步落盘拖慢聊天接口；队列满时降级同步写，安全日志绝不丢失。
+	queue chan logEntry
 }
 
 func NewLogService(cwd string) *LogService {
 	dir := filepath.Join(cwd, "logs")
 	_ = os.MkdirAll(dir, 0o700)
-	return &LogService{dir: dir, warned: map[string]bool{}, files: map[string]*logFile{}}
+	l := &LogService{dir: dir, warned: map[string]bool{}, files: map[string]*logFile{}, queue: make(chan logEntry, 2048)}
+	go l.writeLoop()
+	return l
+}
+
+func (l *LogService) writeLoop() {
+	for e := range l.queue {
+		if e.barrier != nil {
+			close(e.barrier)
+			continue
+		}
+		l.writeEntry(e)
+	}
+}
+
+// Flush 等待已入队日志全部落盘，供日志读取、清理与服务退出使用。
+// barrier 之后再做一次 Sync，确保同进程内读文件能立刻看到最后一批日志（含网络文件系统缓存场景）。
+func (l *LogService) Flush() {
+	done := make(chan struct{})
+	l.queue <- logEntry{barrier: done}
+	<-done
+	l.mu.Lock()
+	for _, lf := range l.files {
+		_ = lf.f.Sync()
+	}
+	l.mu.Unlock()
 }
 
 func (l *LogService) Dir() string { return l.dir }
@@ -1590,9 +1642,13 @@ func (l *LogService) rotateLocked(name, path string) {
 		_ = lf.f.Close()
 		delete(l.files, name)
 	}
-	archive := path + ".1"
+	// 归档压缩为 .gz，日志体积可降到原来的十分之一左右；压缩失败时退回明文归档，绝不丢日志。
+	archive := path + ".1.gz"
 	_ = os.Remove(archive)
-	_ = os.Rename(path, archive)
+	_ = os.Remove(path + ".1")
+	if err := compressLogFile(path, archive); err != nil {
+		_ = os.Rename(path, path+".1")
+	}
 }
 
 func (l *LogService) warnOnceLocked(name string, err error) {
@@ -1608,6 +1664,17 @@ func (l *LogService) Write(name string, record map[string]any) {
 		return
 	}
 	b = append(b, '\n')
+	e := logEntry{name: name, data: b}
+	select {
+	case l.queue <- e:
+	default:
+		// 积压严重时退化为同步写：宁可慢一点，也不丢防火墙/认证审计日志。
+		l.writeEntry(e)
+	}
+}
+
+func (l *LogService) writeEntry(e logEntry) {
+	name, b := e.name, e.data
 	path := filepath.Join(l.dir, name+".jsonl")
 	limit := l.maxBytes(name)
 
@@ -1617,8 +1684,9 @@ func (l *LogService) Write(name string, record map[string]any) {
 		l.files = map[string]*logFile{}
 	}
 	lf := l.files[name]
+	var err error
 	if lf == nil {
-		if st, err := os.Stat(path); err == nil && st.Size() >= limit {
+		if st, serr := os.Stat(path); serr == nil && st.Size() >= limit {
 			l.rotateLocked(name, path)
 		}
 		lf, err = l.openLogLocked(name, path)
@@ -1658,14 +1726,11 @@ func normalizeLogRecord(rec map[string]any) map[string]any {
 }
 
 func (l *LogService) Tail(name string, lines int) []string {
+	l.Flush()
 	path := filepath.Join(l.dir, name+".jsonl")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return []string{}
-	}
-	all := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-	if len(all) == 1 && all[0] == "" {
-		return []string{}
+	var all []string
+	for _, p := range logArchivePaths(path) {
+		all = append(all, readLogLines(p)...)
 	}
 	if lines < len(all) {
 		all = all[len(all)-lines:]
@@ -1674,6 +1739,7 @@ func (l *LogService) Tail(name string, lines int) []string {
 }
 
 func (l *LogService) PurgeOlderThan(retention time.Duration) int {
+	l.Flush()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	// 清理前关闭常驻句柄，避免句柄占用导致文件无法删除（尤其 Windows）。
@@ -1691,8 +1757,7 @@ func (l *LogService) PurgeOlderThan(retention time.Duration) int {
 		if e.IsDir() {
 			continue
 		}
-		n := strings.ToLower(e.Name())
-		if !(strings.HasSuffix(n, ".jsonl") || strings.HasSuffix(n, ".log") || strings.HasSuffix(n, ".jsonl.1") || strings.HasSuffix(n, ".log.1")) {
+		if !logArchiveNames(e.Name()) {
 			continue
 		}
 		info, err := e.Info()
@@ -1713,6 +1778,9 @@ type EmailCodeService struct {
 	ipWindow    map[string]rlEntry
 	emailWindow map[string]rlEntry
 	ipDaily     map[string]*emailDailyEntry
+	// 失败尝试按「用途+邮箱」账号维度累计，重新发送验证码不会清零。
+	codeFails   map[string]*emailFailState
+	lockedUntil map[string]time.Time
 	app         *App
 }
 
@@ -1725,10 +1793,18 @@ type emailCodeEntry struct {
 	Code      string
 	Purpose   string
 	ExpiresAt time.Time
-	Fails     int
 }
 
-const emailCodeTTL = 30 * time.Minute
+type emailFailState struct {
+	Count int
+	Since time.Time
+}
+
+const (
+	emailCodeTTL      = 10 * time.Minute
+	emailCodeMaxFails = 5
+	emailCodeLockout  = 30 * time.Minute
+)
 
 func NewEmailCodeService(a *App) *EmailCodeService {
 	return &EmailCodeService{
@@ -1737,6 +1813,8 @@ func NewEmailCodeService(a *App) *EmailCodeService {
 		ipWindow:    map[string]rlEntry{},
 		emailWindow: map[string]rlEntry{},
 		ipDaily:     map[string]*emailDailyEntry{},
+		codeFails:   map[string]*emailFailState{},
+		lockedUntil: map[string]time.Time{},
 		app:         a,
 	}
 }
@@ -1787,6 +1865,17 @@ func (e *EmailCodeService) Send(email, ip, purpose, lang string) string {
 	}
 	e.mu.Lock()
 	now := time.Now().UTC()
+	key := emailCodeKey(purpose, em)
+	if until, ok := e.lockedUntil[key]; ok {
+		if now.Before(until) {
+			mins := int(math.Ceil(until.Sub(now).Minutes()))
+			e.mu.Unlock()
+			return "验证码错误次数过多，请 " + strconv.Itoa(maxInt(1, mins)) + " 分钟后再试"
+		}
+		// 锁定期满：清空账号级失败计数，发放一套全新额度。
+		delete(e.lockedUntil, key)
+		delete(e.codeFails, key)
+	}
 	if last, ok := e.lastSend[em]; ok && now.Sub(last).Seconds() < 60 {
 		e.mu.Unlock()
 		return "发送太频繁，请 1 分钟后再试"
@@ -1831,7 +1920,7 @@ func (e *EmailCodeService) Send(email, ip, purpose, lang string) string {
 		return "验证码生成失败，请稍后重试"
 	}
 	code := fmt.Sprintf("%06d", int(binary.BigEndian.Uint32(raw[:])%1000000))
-	key := emailCodeKey(purpose, em)
+	// 只更新码本身；codeFails 不随重发清零，避免「猜几次 → 重发 → 再猜」无限爆破。
 	e.codes[key] = &emailCodeEntry{Code: code, Purpose: purpose, ExpiresAt: now.Add(emailCodeTTL)}
 	e.lastSend[em] = now
 	daily.Count++
@@ -1856,23 +1945,41 @@ func (e *EmailCodeService) Verify(email, code, purpose string) string {
 	key := emailCodeKey(purpose, em)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	now := time.Now().UTC()
+	if until, ok := e.lockedUntil[key]; ok {
+		if now.Before(until) {
+			return "验证码错误次数过多，请稍后再试"
+		}
+		delete(e.lockedUntil, key)
+		delete(e.codeFails, key)
+	}
 	entry := e.codes[key]
 	if entry == nil || entry.Purpose != purpose {
 		return "请先获取验证码"
 	}
-	if entry.ExpiresAt.Before(time.Now().UTC()) {
+	if entry.ExpiresAt.Before(now) {
 		delete(e.codes, key)
 		return "验证码已过期，请重新发送"
 	}
 	code = strings.TrimSpace(code)
 	if len(code) > 16 || subtle.ConstantTimeCompare([]byte(entry.Code), []byte(code)) != 1 {
-		entry.Fails++
-		if entry.Fails >= 5 {
+		st := e.codeFails[key]
+		if st == nil {
+			st = &emailFailState{Since: now}
+			e.codeFails[key] = st
+		}
+		st.Count++
+		if st.Count >= emailCodeMaxFails {
+			// 一次性使用 + 账号级锁定：即便立刻重发新码也拿不到新的猜测额度。
 			delete(e.codes, key)
+			e.lockedUntil[key] = now.Add(emailCodeLockout)
 		}
 		return "验证码错误"
 	}
+	// 验证成功立即消费掉该码，并重置账号级失败额度。
 	delete(e.codes, key)
+	delete(e.codeFails, key)
+	delete(e.lockedUntil, key)
 	return ""
 }
 
@@ -1898,6 +2005,18 @@ func (e *EmailCodeService) Prune() {
 	for k, v := range e.emailWindow {
 		if now.Sub(v.WindowStart).Hours() >= 1 {
 			delete(e.emailWindow, k)
+		}
+	}
+	for k, until := range e.lockedUntil {
+		if !now.Before(until) {
+			delete(e.lockedUntil, k)
+			delete(e.codeFails, k)
+		}
+	}
+	// 长期未再验证的账号，失败计数按 24 小时自然冷却，避免 map 无限增长。
+	for k, st := range e.codeFails {
+		if st == nil || now.Sub(st.Since) >= 24*time.Hour {
+			delete(e.codeFails, k)
 		}
 	}
 	today := now.Local().Format("2006-01-02")
