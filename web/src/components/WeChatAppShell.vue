@@ -106,7 +106,7 @@
     </v-card>
   </v-dialog>
 
-  <slider-captcha ref="wxidSliderRef" @success="onWxidSliderPass" @close="onWxidSliderClose" />
+  <verify-dialog ref="wxidVerifyRef" @success="onWxidSliderPass" @captcha="onWxidCaptcha" @close="onWxidVerifyClose" />
 </template>
 
 <script setup lang="ts">
@@ -119,7 +119,8 @@
   import { t } from '@/lib/i18n'
   import { useAuthStore } from '@/stores/auth'
   import { useConversationsStore } from '@/stores/conversations'
-  import SliderCaptcha from '@/components/SliderCaptcha.vue'
+  import VerifyDialog from '@/components/VerifyDialog.vue'
+  import { challengeFromError, needsHumanVerify, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
 
   const PaneLoading = defineComponent({
     name: 'PaneLoading',
@@ -297,31 +298,43 @@ const wxidError = ref('')
 const wxidBusy = ref(false)
 
 const wxidPassToken = ref('')
-const wxidSliderRef = ref<{ open: () => void } | null>(null)
+const wxidVerifyRef = ref<VerifyDialogExpose | null>(null)
+let wxidChallenge: ChallengeMode = 'slider'
+let wxidCaptcha: CaptchaPayload | null = null
 watch(() => auth.user, u => {
   wxidPromptOpen.value = !!u && u.wxIdPrompted === false
 }, { immediate: true })
 
 function sleep (ms: number) { return new Promise<void>(r => setTimeout(r, ms)) }
 
-async function submitWxid (passToken?: string) {
+async function submitWxid () {
   if (wxidBusy.value) return
   wxidBusy.value = true
   wxidError.value = ''
   try {
-    const me = (await api.put('/users/me/wxid', { wxId: wxidInput.value.trim(), passToken })).data
+    const me = (await api.put('/users/me/wxid', {
+      wxId: wxidInput.value.trim(),
+      passToken: wxidPassToken.value || undefined,
+      captchaId: wxidCaptcha?.captchaId,
+      captcha: wxidCaptcha?.captcha,
+    })).data
+    wxidVerifyRef.value?.close()
     // 用服务端返回的新用户值覆盖本地，避免 wxIdPrompted 仍为 false 导致每次打开都弹
     auth.user = { ...auth.user!, ...me }
     wxidPassToken.value = ''
+    wxidCaptcha = null
     wxidPromptOpen.value = false
   } catch (error: any) {
-    const needCaptcha = !!error?.response?.data?.needCaptcha
+    const data = error?.response?.data
     wxidPassToken.value = ''
-    if (needCaptcha) {
-      wxidSliderRef.value?.open()
+    wxidCaptcha = null
+    if (needsHumanVerify(error)) {
+      wxidChallenge = challengeFromError(error) ?? wxidChallenge
+      wxidVerifyRef.value?.open(wxidChallenge, data?.error ?? '')
       return
     }
-    wxidError.value = error?.response?.data?.error ?? t('common.save.fail')
+    wxidVerifyRef.value?.close()
+    wxidError.value = data?.error ?? t('common.save.fail')
   } finally {
     wxidBusy.value = false
   }
@@ -338,17 +351,32 @@ async function onWxidSliderPass (token: string) {
   if (wxidBusy.value || wxidReplaying.value) return
   wxidReplaying.value = true
   wxidPassToken.value = token
+  wxidCaptcha = null
   try {
-
     await sleep(1500)
-    await submitWxid(wxidPassToken.value)
+    await submitWxid()
   } finally {
     wxidReplaying.value = false
   }
 }
 
-function onWxidSliderClose () {
+function onWxidCaptcha (payload: CaptchaPayload) {
+  if (wxidBusy.value || wxidReplaying.value) return
+  wxidReplaying.value = true
+  wxidCaptcha = payload
   wxidPassToken.value = ''
+  void (async () => {
+    try {
+      await submitWxid()
+    } finally {
+      wxidReplaying.value = false
+    }
+  })()
+}
+
+function onWxidVerifyClose () {
+  wxidPassToken.value = ''
+  wxidCaptcha = null
 }
 
 async function ackWxidPrompt () {

@@ -1359,6 +1359,28 @@ func (g *LoginGuard) ResetAccount(account string) {
 	g.mu.Unlock()
 }
 
+// RecentIPFailures 返回该 IP 最近 15 分钟内的失败次数（用于环境异常判定：失败过多改走图形验证码）。
+func (g *LoginGuard) RecentIPFailures(ip string) int {
+	if ip == "" {
+		return 0
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	q := g.ipFails[ip]
+	cut := time.Now().UTC().Add(-15 * time.Minute)
+	i := 0
+	for i < len(q) && q[i].Before(cut) {
+		i++
+	}
+	q = q[i:]
+	if len(q) == 0 {
+		delete(g.ipFails, ip)
+	} else {
+		g.ipFails[ip] = q
+	}
+	return len(q)
+}
+
 type rlEntry struct {
 	Count       int
 	WindowStart time.Time

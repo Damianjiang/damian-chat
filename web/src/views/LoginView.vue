@@ -162,30 +162,6 @@
                   <div class="text-caption text-medium-emphasis mb-2">{{ t('login.email.hint') }}</div>
                 </div>
               </v-fade-transition>
-
-              <div v-if="captchaRequired" class="d-flex align-center ga-2 mb-2">
-                <v-text-field
-                  v-model="captchaInput"
-                  class="flex-grow-1"
-                  density="compact"
-                  hide-details
-                  :label="t('login.captcha')"
-                  :placeholder="t('login.captcha.ph')"
-                  @keyup.enter="submit"
-                />
-                <v-sheet
-                  border
-                  rounded="lg"
-                  width="120"
-                  height="48"
-                  class="d-flex align-center justify-center overflow-hidden flex-shrink-0"
-                  :title="t('login.captcha.refresh')"
-                  @click="refreshCaptcha"
-                >
-                  <v-img v-if="captchaImage" :alt="t('login.captcha')" :src="captchaImage" width="120" height="48" cover />
-                  <v-icon v-else icon="mdi-reload" />
-                </v-sheet>
-              </div>
             </v-window-item>
 
             <v-window-item value="register">
@@ -281,29 +257,6 @@
                 prepend-inner-icon="mdi-key-outline"
                 @keyup.enter="submit"
               />
-
-              <div v-if="captchaRequired" class="d-flex align-center ga-2 mt-2">
-                <v-text-field
-                  v-model="captchaInput"
-                  class="flex-grow-1"
-                  density="compact"
-                  hide-details
-                  :label="t('login.captcha')"
-                  :placeholder="t('login.captcha.ph')"
-                />
-                <v-sheet
-                  border
-                  rounded="lg"
-                  width="120"
-                  height="48"
-                  class="d-flex align-center justify-center overflow-hidden flex-shrink-0"
-                  :title="t('login.captcha.refresh')"
-                  @click="refreshCaptcha"
-                >
-                  <v-img v-if="captchaImage" :alt="t('login.captcha')" :src="captchaImage" width="120" height="48" cover />
-                  <v-icon v-else icon="mdi-reload" />
-                </v-sheet>
-              </div>
             </v-window-item>
           </v-window>
 
@@ -363,7 +316,7 @@
       </v-card>
     </v-container>
 
-    <slider-captcha ref="sliderRef" @success="onSliderPass" />
+    <verify-dialog ref="verifyRef" @success="onSliderPass" @captcha="onCaptchaSubmit" />
 
     <v-snackbar v-model="snack" color="error" :timeout="2500">{{ snackMsg }}</v-snackbar>
     <v-snackbar v-model="snackOk" color="success" :timeout="1800">{{ snackOkMsg }}</v-snackbar>
@@ -373,9 +326,10 @@
 <script setup lang="ts">
   import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
-  import SliderCaptcha from '@/components/SliderCaptcha.vue'
+  import VerifyDialog from '@/components/VerifyDialog.vue'
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
+  import { challengeFromError, needsHumanVerify, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
   import { resolveDark } from '@/lib/theme'
 import { setSiteName, siteName } from '@/lib/site'
   import { APP_VERSION } from '@/lib/version'
@@ -494,25 +448,12 @@ import { setSiteName, siteName } from '@/lib/site'
   const snackOkMsg = ref('')
   const account = ref('')
   const password = ref('')
-  const sliderRef = ref<{ open: () => void } | null>(null)
-
-  const captchaId = ref('')
-  const captchaImage = ref('')
-  const captchaInput = ref('')
-
-  async function refreshCaptcha () {
-    try {
-      const res = await api.get('/auth/captcha')
-      captchaId.value = res.data.captchaId
-      captchaImage.value = res.data.image
-      captchaInput.value = ''
-    } catch {
-      snackMsg.value = t('login.captcha.fail')
-      snack.value = true
-    }
-  }
+  const verifyRef = ref<VerifyDialogExpose | null>(null)
+  // 验证弹窗用途：提交登录/注册，或发送邮箱验证码前的安全验证
+  const sliderAction = ref<'submit' | 'register-code' | 'login-code'>('submit')
 
   const passToken = ref('')
+  let pendingCaptcha: CaptchaPayload | null = null
 
   const pendingTab = ref<'login' | 'register'>('login')
   const pendingLoginMethod = ref<'password' | 'email'>('password')
@@ -526,19 +467,18 @@ import { setSiteName, siteName } from '@/lib/site'
   function sleep (ms: number) { return new Promise<void>(r => setTimeout(r, ms)) }
 
   const policyLoaded = ref(false)
-  const captchaRequired = ref(true)
+  // 人机验证方式（服务端按环境判定）：正常环境=滑块弹窗，检测到环境异常=图形验证码弹窗。
+  const challengeMode = ref<ChallengeMode>('slider')
   const smtpReady = ref(false)
   const statusEnabled = ref(false)
 
-  const sliderRequired = ref(true)
   const registerOpen = ref(true)
 
   async function loadPolicy () {
     try {
       const res = await api.get('/auth/policy')
-      // 人机验证是服务端强制安全项：前端固定要求，不因策略字段为 false 而降级（防删改前端绕过）
-      captchaRequired.value = true
-      sliderRequired.value = true
+      // 人机验证是服务端强制安全项：前端始终要求完成弹窗验证，不因策略字段降级（防删改前端绕过）
+      challengeMode.value = res.data.challenge === 'captcha' ? 'captcha' : 'slider'
       registerOpen.value = !!res.data.registerOpen
       smtpReady.value = !!res.data.smtpReady
       registerMode.value = res.data.registerMode || 'direct'
@@ -546,7 +486,6 @@ import { setSiteName, siteName } from '@/lib/site'
       if (res.data.siteName) setSiteName(res.data.siteName)
       if (!smtpReady.value && loginMethod.value === 'email') loginMethod.value = 'password'
       policyLoaded.value = true
-      if (captchaRequired.value) await refreshCaptcha()
     } catch {  }
   }
 
@@ -557,33 +496,47 @@ import { setSiteName, siteName } from '@/lib/site'
       return smtpReady.value
         && loginEmailValid.value
         && /^\d{6}$/.test(loginCode.value.trim())
-        && (!captchaRequired.value || captchaInput.value.trim().length > 0)
     }
     return account.value.trim().length >= 3
       && password.value.length > 0
-      && (!captchaRequired.value || captchaInput.value.trim().length > 0)
   })
 
-  async function setLoginMethod (next: 'password' | 'email') {
+  function setLoginMethod (next: 'password' | 'email') {
     if (next === 'email' && !smtpReady.value) return
     loginMethod.value = next
     if (next === 'email' && !loginEmail.value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account.value.trim())) {
       loginEmail.value = account.value.trim()
     }
-    captchaInput.value = ''
     passToken.value = ''
+    pendingCaptcha = null
     verifySeq++
     verifyState.value = ''
-    if (captchaRequired.value) await refreshCaptcha()
   }
 
-  async function switchTab (next: 'login' | 'register') {
+  function switchTab (next: 'login' | 'register') {
     tab.value = next
-    captchaInput.value = ''
     passToken.value = ''
+    pendingCaptcha = null
     verifySeq++
     verifyState.value = ''
-    if (captchaRequired.value) await refreshCaptcha()
+  }
+
+  // 服务端会按请求环境返回 challenge（slider/captcha）：同步切换后续弹窗使用的验证方式。
+  function syncChallenge (error: any): void {
+    const next = challengeFromError(error)
+    if (next) challengeMode.value = next
+  }
+
+  // 人机验证未通过：按服务端要求的方式重新弹出验证弹窗并展示原因；非人机验证错误则关闭弹窗。
+  function handleVerifyFailure (error: any, msg: string): void {
+    passToken.value = ''
+    pendingCaptcha = null
+    if (!needsHumanVerify(error)) {
+      verifyRef.value?.close()
+      return
+    }
+    syncChallenge(error)
+    verifyRef.value?.open(challengeMode.value, msg)
   }
 
   function submit () {
@@ -598,13 +551,13 @@ import { setSiteName, siteName } from '@/lib/site'
     pendingTab.value = tab.value
     pendingLoginMethod.value = loginMethod.value
     passToken.value = ''
-    // 滑块验证由服务端强制要求，前端始终必须完成滑块才能提交
-    sliderRef.value?.open()
+    pendingCaptcha = null
+    sliderAction.value = 'submit'
+    // 所有人机验证都在弹窗内完成：正常环境弹出滑块，异常环境弹出图形验证码
+    verifyRef.value?.open(challengeMode.value)
   }
 
-  async function onSliderPass (token: string) {
-    if (loading.value) return   // 防重入：滑块二次通过时不再双发
-    passToken.value = token
+  async function runVerifyAnimation (): Promise<void> {
     const seq = ++verifySeq
     verifyError.value = ''
     verifyBeat.value = 76 + Math.floor(Math.random() * 18)
@@ -619,20 +572,61 @@ import { setSiteName, siteName } from '@/lib/site'
     else await doRegister()
   }
 
+  async function onSliderPass (token: string) {
+    if (sliderAction.value === 'register-code') {
+      if (codeSending.value) return
+      codeSending.value = true
+      // 服务端滑块票据签发后有 1.2 秒冷静期，过早消费会提示「安全检测尚未完成」，稍等再发验证码
+      await sleep(1300)
+      await sendEmailCodeWithHuman(token)
+      return
+    }
+    if (sliderAction.value === 'login-code') {
+      if (loginCodeSending.value) return
+      loginCodeSending.value = true
+      await sleep(1300)
+      await sendLoginEmailCodeWithHuman(token)
+      return
+    }
+    if (loading.value) return   // 防重入：滑块二次通过时不再双发
+    passToken.value = token
+    pendingCaptcha = null
+    await runVerifyAnimation()
+  }
+
+  async function onCaptchaSubmit (payload: CaptchaPayload) {
+    pendingCaptcha = payload
+    passToken.value = ''
+    if (sliderAction.value === 'register-code') {
+      if (codeSending.value) return
+      codeSending.value = true
+      await sendEmailCodeWithHuman()
+      return
+    }
+    if (sliderAction.value === 'login-code') {
+      if (loginCodeSending.value) return
+      loginCodeSending.value = true
+      await sendLoginEmailCodeWithHuman()
+      return
+    }
+    if (loading.value) return
+    await runVerifyAnimation()
+  }
+
   async function doLogin () {
     loading.value = true
+    const cap = pendingCaptcha
     try {
       if (pendingLoginMethod.value === 'email') {
-        await auth.loginEmail(loginEmail.value.trim(), loginCode.value.trim(), captchaId.value, captchaInput.value.trim(), passToken.value)
+        await auth.loginEmail(loginEmail.value.trim(), loginCode.value.trim(), cap?.captchaId ?? '', cap?.captcha ?? '', passToken.value)
       } else {
-        await auth.login(account.value.trim(), password.value, captchaId.value, captchaInput.value.trim(), passToken.value)
+        await auth.login(account.value.trim(), password.value, cap?.captchaId ?? '', cap?.captcha ?? '', passToken.value)
       }
-
+      verifyRef.value?.close()
       if (auth.user?.id) { try { await auth.accountSwitchGuard(auth.user.id) } catch {  } }
       await enterApp()
       verifyState.value = ''
     } catch (error: any) {
-
       const msg = error?.response?.data?.error ?? t('login.fail')
       if (verifyState.value) {
         verifyError.value = msg
@@ -641,8 +635,7 @@ import { setSiteName, siteName } from '@/lib/site'
         snackMsg.value = msg
         snack.value = true
       }
-      if (captchaRequired.value) await refreshCaptcha()
-      passToken.value = ''
+      handleVerifyFailure(error, msg)
     } finally {
       loading.value = false
     }
@@ -681,32 +674,34 @@ import { setSiteName, siteName } from '@/lib/site'
     }, 1000)
   }
 
-  async function sendEmailCode () {
+  function sendEmailCode () {
     if (!registerOpen.value || !emailValid.value || codeLeft.value > 0 || codeSending.value) return
-    if (captchaRequired.value && !captchaInput.value.trim()) {
-      snackMsg.value = t('login.captcha.required')
-      snack.value = true
-      return
-    }
-    codeSending.value = true
+    sliderAction.value = 'register-code'
+    passToken.value = ''
+    pendingCaptcha = null
+    verifyRef.value?.open(challengeMode.value)
+  }
+
+  async function sendEmailCodeWithHuman (token = '') {
+    const cap = pendingCaptcha
     try {
       await api.post('/auth/email-code', {
         email: regEmail.value.trim(),
         purpose: 'register',
-        captchaId: captchaId.value || undefined,
-        captcha: captchaRequired.value ? captchaInput.value.trim() : undefined,
+        ...(token ? { passToken: token } : { captchaId: cap?.captchaId, captcha: cap?.captcha }),
       })
+      verifyRef.value?.close()
       snackOkMsg.value = t('login.reg.code.sent')
       snackOk.value = true
       startCodeCountdown()
-
-      if (captchaRequired.value) await refreshCaptcha()
     } catch (error: any) {
-      snackMsg.value = error?.response?.data?.error ?? t('login.reg.code.fail')
+      const msg = error?.response?.data?.error ?? t('login.reg.code.fail')
+      snackMsg.value = msg
       snack.value = true
-      if (captchaRequired.value) await refreshCaptcha()
+      handleVerifyFailure(error, msg)
     } finally {
       codeSending.value = false
+      pendingCaptcha = null
     }
   }
 
@@ -722,31 +717,34 @@ import { setSiteName, siteName } from '@/lib/site'
     }, 1000)
   }
 
-  async function sendLoginEmailCode () {
+  function sendLoginEmailCode () {
     if (!smtpReady.value || !loginEmailValid.value || loginCodeLeft.value > 0 || loginCodeSending.value) return
-    if (captchaRequired.value && !captchaInput.value.trim()) {
-      snackMsg.value = t('login.captcha.required')
-      snack.value = true
-      return
-    }
-    loginCodeSending.value = true
+    sliderAction.value = 'login-code'
+    passToken.value = ''
+    pendingCaptcha = null
+    verifyRef.value?.open(challengeMode.value)
+  }
+
+  async function sendLoginEmailCodeWithHuman (token = '') {
+    const cap = pendingCaptcha
     try {
       await api.post('/auth/email-code', {
         email: loginEmail.value.trim(),
         purpose: 'login',
-        captchaId: captchaId.value || undefined,
-        captcha: captchaRequired.value ? captchaInput.value.trim() : undefined,
+        ...(token ? { passToken: token } : { captchaId: cap?.captchaId, captcha: cap?.captcha }),
       })
+      verifyRef.value?.close()
       snackOkMsg.value = t('login.email.code.sent')
       snackOk.value = true
       startLoginCodeCountdown()
-      if (captchaRequired.value) await refreshCaptcha()
     } catch (error: any) {
-      snackMsg.value = error?.response?.data?.error ?? t('login.reg.code.fail')
+      const msg = error?.response?.data?.error ?? t('login.reg.code.fail')
+      snackMsg.value = msg
       snack.value = true
-      if (captchaRequired.value) await refreshCaptcha()
+      handleVerifyFailure(error, msg)
     } finally {
       loginCodeSending.value = false
+      pendingCaptcha = null
     }
   }
 
@@ -773,13 +771,11 @@ import { setSiteName, siteName } from '@/lib/site'
         && regCode.value.trim().length === 6
         && regPassword.value.length >= 8
         && regPassword.value === regPassword2.value
-        && (!captchaRequired.value || captchaInput.value.trim().length > 0)
     }
     return regAccount.value.trim().length >= 3
       && regPassword.value.length >= 8
       && regPassword.value === regPassword2.value
       && regKey.value.trim().length > 0
-      && (!captchaRequired.value || captchaInput.value.trim().length > 0)
   })
 
   async function doRegister () {
@@ -789,13 +785,14 @@ import { setSiteName, siteName } from '@/lib/site'
       return
     }
     loading.value = true
+    const cap = pendingCaptcha
     try {
       if (emailRegister.value) {
-
-        await auth.registerEmail(regEmail.value.trim(), regCode.value.trim(), regPassword.value, captchaId.value, captchaInput.value.trim(), passToken.value)
+        await auth.registerEmail(regEmail.value.trim(), regCode.value.trim(), regPassword.value, cap?.captchaId ?? '', cap?.captcha ?? '', passToken.value)
       } else {
-        await auth.register(regAccount.value.trim(), regPassword.value, regKey.value.trim(), captchaId.value, captchaInput.value.trim(), passToken.value)
+        await auth.register(regAccount.value.trim(), regPassword.value, regKey.value.trim(), cap?.captchaId ?? '', cap?.captcha ?? '', passToken.value)
       }
+      verifyRef.value?.close()
       await enterApp()
       verifyState.value = ''
     } catch (error: any) {
@@ -807,8 +804,7 @@ import { setSiteName, siteName } from '@/lib/site'
         snackMsg.value = msg
         snack.value = true
       }
-      if (captchaRequired.value) await refreshCaptcha()
-      passToken.value = ''
+      handleVerifyFailure(error, msg)
     } finally {
       loading.value = false
     }

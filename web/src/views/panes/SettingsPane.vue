@@ -175,27 +175,6 @@
           <v-text-field v-model="oldPwd" autocomplete="current-password" :label="t('settings.pwd.old')" type="password" />
           <v-text-field v-model="newPwd" autocomplete="new-password" :label="t('settings.pwd.new')" type="password" />
           <v-text-field v-model="newPwd2" autocomplete="new-password" :label="t('settings.pwd.confirm')" type="password" />
-
-          <div v-if="pwdCaptchaRequired" class="d-flex align-center ga-2 mt-2">
-            <v-text-field
-              v-model="pwdCaptchaInput"
-              :label="t('login.captcha')"
-              :placeholder="t('login.captcha.ph')"
-              density="compact"
-              hide-details
-              variant="outlined"
-            />
-            <v-img
-              v-if="pwdCaptchaImage"
-              :alt="t('login.captcha')"
-              class="rounded border flex-shrink-0 cursor-pointer"
-              height="48"
-              :src="pwdCaptchaImage"
-              :title="t('login.captcha.refresh')"
-              width="120"
-              @click="refreshPwdCaptcha"
-            />
-          </div>
         </v-card-text>
 
         <v-card-actions>
@@ -206,9 +185,11 @@
       </v-card>
     </v-dialog>
 
-    <slider-captcha ref="pwdSliderRef" @success="onPwdSliderPass" />
+    <verify-dialog ref="pwdVerifyRef" @success="onPwdSliderPass" @captcha="onPwdCaptcha" />
 
-    <slider-captcha ref="wxidSliderRef" @success="onWxidSliderPass" />
+    <verify-dialog ref="wxidVerifyRef" @success="onWxidSliderPass" @captcha="onWxidCaptcha" />
+
+    <verify-dialog ref="emailVerifyRef" @success="onEmailSliderPass" @captcha="onEmailCaptcha" />
 
     <v-dialog v-model="wxidDialog" max-width="360">
       <v-card>
@@ -269,21 +250,6 @@
               variant="tonal"
               @click="sendBindEmailCode"
             >{{ emailCodeLeft > 0 ? t('account.email.code.resend', { n: emailCodeLeft }) : t('account.email.code.send') }}</v-btn>
-          </div>
-
-          <div v-if="settingsCaptchaRequired" class="d-flex align-center ga-2 mt-2">
-            <v-text-field
-              v-model="settingsCaptchaInput"
-              class="flex-grow-1"
-              density="compact"
-              hide-details
-              :label="t('login.captcha')"
-              :placeholder="t('login.captcha.ph')"
-            />
-            <div  :title="t('login.captcha.refresh')" @click="refreshSettingsCaptcha">
-              <img v-if="settingsCaptchaImage" :alt="t('login.captcha')" :src="settingsCaptchaImage">
-              <v-icon v-else icon="mdi-reload" />
-            </div>
           </div>
 
           <v-text-field
@@ -636,7 +602,8 @@
   import { stopRealtime } from '@/lib/realtime'
   import { checkForUpdate, formatBuild, RUNNING_VERSION, updateState } from '@/lib/updater'
   import { APP_VERSION } from '@/lib/version'
-  import SliderCaptcha from '@/components/SliderCaptcha.vue'
+  import VerifyDialog from '@/components/VerifyDialog.vue'
+  import { challengeFromError, needsHumanVerify, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
   import LocalBackupDialog from '@/components/LocalBackupDialog.vue'
     import { useAuthStore } from '@/stores/auth'
   import { useContactsStore } from '@/stores/contacts'
@@ -684,56 +651,48 @@
   const pwdLoading = ref(false)
   const pwdValid = computed(() => oldPwd.value.length > 0 && newPwd.value.length >= 8 && newPwd.value === newPwd2.value)
 
-  const pwdCaptchaRequired = ref(true)
-  const pwdSliderRequired = ref(true)
-  const pwdCaptchaId = ref('')
-  const pwdCaptchaImage = ref('')
-  const pwdCaptchaInput = ref('')
   const pwdPassToken = ref('')
-  const pwdSliderRef = ref<{ open: () => void } | null>(null)
+  let pwdCaptcha: CaptchaPayload | null = null
+  const pwdChallenge = ref<ChallengeMode>('slider')
+  const pwdVerifyRef = ref<VerifyDialogExpose | null>(null)
 
-  const wxidSliderRef = ref<{ open: () => void } | null>(null)
-  async function refreshPwdCaptcha () {
+  async function loadChallengeMode (target: { value: ChallengeMode }): Promise<void> {
     try {
-      const res = await api.get('/auth/captcha')
-      pwdCaptchaId.value = res.data.captchaId
-      pwdCaptchaImage.value = res.data.image
-      pwdCaptchaInput.value = ''
-    } catch {  }
+      const res = await api.get('/auth/policy')
+      target.value = res.data.challenge === 'captcha' ? 'captcha' : 'slider'
+    } catch { /* 保持上一次判定；服务端始终按真实环境强制校验 */ }
   }
 
   async function openPwdDialog () {
     pwdDialog.value = true
     pwdPassToken.value = ''
-    try {
-      await api.get('/auth/policy')
-    } catch {  }
-    // 人机验证为服务端强制项：前端固定要求，不因策略字段降级
-    pwdCaptchaRequired.value = true
-    pwdSliderRequired.value = true
-    await refreshPwdCaptcha()
+    pwdCaptcha = null
+    await loadChallengeMode(pwdChallenge)
   }
 
   function changePassword () {
-    if (pwdCaptchaRequired.value && !pwdCaptchaInput.value.trim()) {
-      toast(t('login.captcha.required'))
-      return
-    }
-    if (pwdSliderRequired.value) {
-      pwdSliderRef.value?.open()
-      return
-    }
-    void submitPassword()
+    if (!pwdValid.value || pwdLoading.value) return
+    pwdPassToken.value = ''
+    pwdCaptcha = null
+    // 所有人机验证都在弹窗内完成：正常环境滑块，异常环境图形验证码
+    pwdVerifyRef.value?.open(pwdChallenge.value)
   }
 
   function onPwdSliderPass (token: string) {
     if (pwdLoading.value) return   // 防重入：滑块二次通过不双发
     pwdPassToken.value = token
+    pwdCaptcha = null
     void (async () => {
-
       await sleep(1500)
       await submitPassword()
     })()
+  }
+
+  function onPwdCaptcha (payload: CaptchaPayload) {
+    if (pwdLoading.value) return
+    pwdCaptcha = payload
+    pwdPassToken.value = ''
+    void submitPassword()
   }
 
   async function submitPassword () {
@@ -743,24 +702,29 @@
       await api.post('/account/password', {
         oldPassword: oldPwd.value,
         newPassword: newPwd.value,
-        captchaId: pwdCaptchaRequired.value ? pwdCaptchaId.value : undefined,
-        captcha: pwdCaptchaRequired.value ? pwdCaptchaInput.value.trim() : undefined,
+        captchaId: pwdCaptcha?.captchaId,
+        captcha: pwdCaptcha?.captcha,
         passToken: pwdPassToken.value || undefined,
       })
+      pwdVerifyRef.value?.close()
       toast(t('settings.pwd.ok'))
       pwdDialog.value = false
       await auth.logout()
       stopRealtime()
       router.push({ name: 'login' })
     } catch (error: any) {
-      const needCaptcha = !!error?.response?.data?.needCaptcha
-      const needSlider = !!error?.response?.data?.needSlider
-      toast(error?.response?.data?.error ?? t('settings.pwd.fail'))
-      // 验证码/滑块都是一次性的：失败后必须换一张、重置 token
+      const msg = error?.response?.data?.error ?? t('settings.pwd.fail')
+      toast(msg)
+      // 凭据一次性：失败后重置，并按服务端要求的验证方式重新弹出验证弹窗
       pwdPassToken.value = ''
-      if (pwdCaptchaRequired.value) await refreshPwdCaptcha()
-
-      if (needCaptcha || needSlider) pwdSliderRef.value?.open()
+      pwdCaptcha = null
+      if (needsHumanVerify(error)) {
+        const next = challengeFromError(error)
+        if (next) pwdChallenge.value = next
+        pwdVerifyRef.value?.open(pwdChallenge.value, msg)
+      } else {
+        pwdVerifyRef.value?.close()
+      }
     } finally {
       pwdLoading.value = false
     }
@@ -907,13 +871,20 @@
   const wxidReplaying = ref(false)
 
   const wxidValid = computed(() => /^[a-z][a-z0-9_-]{5,19}$/.test(newWxId.value))
+  const wxidVerifyRef = ref<VerifyDialogExpose | null>(null)
+  const wxidChallenge = ref<ChallengeMode>('slider')
+  const wxidPassToken = ref('')
+  let wxidCaptcha: CaptchaPayload | null = null
 
   function openWxidDialog () {
     newWxId.value = auth.user?.wxId ?? ''
     wxidCooldownAt.value = ''
     wxidError.value = ''
     wxidLoading.value = false
+    wxidPassToken.value = ''
+    wxidCaptcha = null
     wxidDialog.value = true
+    void loadChallengeMode(wxidChallenge)
   }
 
   function fmtDate (iso: string): string {
@@ -923,29 +894,39 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
   }
 
-  async function changeWxId (passToken?: string) {
+  async function changeWxId () {
     if (!wxidValid.value || wxidLoading.value) return
     wxidLoading.value = true
     wxidError.value = ''
     wxidCooldownAt.value = ''
     try {
-      const res = await api.put('/users/me/wxid', { wxId: newWxId.value.trim(), passToken })
+      const res = await api.put('/users/me/wxid', {
+        wxId: newWxId.value.trim(),
+        passToken: wxidPassToken.value || undefined,
+        captchaId: wxidCaptcha?.captchaId,
+        captcha: wxidCaptcha?.captcha,
+      })
+      wxidVerifyRef.value?.close()
       auth.user = res.data
       toast(t('account.wxid.ok'))
       wxidDialog.value = false
     } catch (error: any) {
-
-      if (error?.response?.data?.needCaptcha) {
-        wxidSliderRef.value?.open()
+      const data = error?.response?.data
+      wxidPassToken.value = ''
+      wxidCaptcha = null
+      if (needsHumanVerify(error)) {
+        const next = challengeFromError(error)
+        if (next) wxidChallenge.value = next
+        wxidVerifyRef.value?.open(wxidChallenge.value, data?.error ?? '')
         return
       }
 
-      const next = error?.response?.data?.nextAllowedAt
+      const next = data?.nextAllowedAt
       if (next) {
         wxidCooldownAt.value = fmtDate(next)
         toast(t('account.wxid.cooldown', { date: wxidCooldownAt.value }))
       } else {
-        wxidError.value = error?.response?.data?.error ?? t('common.save.fail')
+        wxidError.value = data?.error ?? t('common.save.fail')
         toast(wxidError.value)
       }
     } finally {
@@ -958,10 +939,28 @@
     if (!wxidValid.value) return
     wxidReplaying.value = true
     wxidError.value = ''
+    wxidPassToken.value = token
+    wxidCaptcha = null
     void (async () => {
       try {
         await sleep(1500)
-        await changeWxId(token)
+        await changeWxId()
+      } finally {
+        wxidReplaying.value = false
+      }
+    })()
+  }
+
+  function onWxidCaptcha (payload: CaptchaPayload) {
+    if (wxidLoading.value || wxidReplaying.value) return
+    if (!wxidValid.value) return
+    wxidReplaying.value = true
+    wxidError.value = ''
+    wxidCaptcha = payload
+    wxidPassToken.value = ''
+    void (async () => {
+      try {
+        await changeWxId()
       } finally {
         wxidReplaying.value = false
       }
@@ -978,36 +977,16 @@
   let emailCodeTimer: ReturnType<typeof setInterval> | null = null
   const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bindEmail.value.trim()))
 
-  const settingsPolicyLoaded = ref(false)
-  const settingsCaptchaRequired = ref(true)
-  const settingsCaptchaId = ref('')
-  const settingsCaptchaImage = ref('')
-  const settingsCaptchaInput = ref('')
-
-  async function refreshSettingsCaptcha () {
-    try {
-      const res = await api.get('/auth/captcha')
-      settingsCaptchaId.value = res.data.captchaId
-      settingsCaptchaImage.value = res.data.image
-      settingsCaptchaInput.value = ''
-    } catch {  }
-  }
+  const emailVerifyRef = ref<VerifyDialogExpose | null>(null)
+  const emailChallenge = ref<ChallengeMode>('slider')
+  let emailCaptcha: CaptchaPayload | null = null
 
   async function openEmailDialog () {
     bindEmail.value = auth.user?.email ?? ''
     bindCode.value = ''
-    settingsCaptchaInput.value = ''
+    emailCaptcha = null
     emailDialog.value = true
-
-    if (!settingsPolicyLoaded.value) {
-      try {
-        await api.get('/auth/policy')
-
-        settingsCaptchaRequired.value = true
-        settingsPolicyLoaded.value = true
-      } catch {  }
-    }
-    if (settingsCaptchaRequired.value) await refreshSettingsCaptcha()
+    await loadChallengeMode(emailChallenge)
   }
 
   interface DeviceSession { id: string, device: string, lastIp: string, lastSeen: string, createdAt: string, current: boolean }
@@ -1078,29 +1057,55 @@
     }, 1000)
   }
 
-  async function sendBindEmailCode () {
+  function sendBindEmailCode () {
     if (!emailValid.value || emailCodeLeft.value > 0 || emailCodeSending.value) return
-    if (settingsCaptchaRequired.value && !settingsCaptchaInput.value.trim()) {
-      toast(t('login.captcha.required'))
-      return
-    }
+    emailCaptcha = null
+    // 人机验证在弹窗内完成：正常环境滑块，异常环境图形验证码
+    emailVerifyRef.value?.open(emailChallenge.value)
+  }
+
+  function onEmailSliderPass (token: string) {
+    if (emailCodeSending.value) return
     emailCodeSending.value = true
+    emailCaptcha = null
+    void (async () => {
+      // 服务端滑块票据签发后有 1.2 秒冷静期，稍等再消费
+      await sleep(1300)
+      await sendBindEmailCodeWithHuman(token)
+    })()
+  }
+
+  function onEmailCaptcha (payload: CaptchaPayload) {
+    if (emailCodeSending.value) return
+    emailCodeSending.value = true
+    emailCaptcha = payload
+    void sendBindEmailCodeWithHuman()
+  }
+
+  async function sendBindEmailCodeWithHuman (token = '') {
+    const cap = emailCaptcha
     try {
       await api.post('/auth/email-code', {
         email: bindEmail.value.trim(),
         purpose: 'bind',
-        captchaId: settingsCaptchaId.value || undefined,
-        captcha: settingsCaptchaRequired.value ? settingsCaptchaInput.value.trim() : undefined,
+        ...(token ? { passToken: token } : { captchaId: cap?.captchaId, captcha: cap?.captcha }),
       })
+      emailVerifyRef.value?.close()
       toast(t('account.email.code.sent'))
       startEmailCodeCountdown()
-
-      if (settingsCaptchaRequired.value) await refreshSettingsCaptcha()
     } catch (error: any) {
-      toast(error?.response?.data?.error ?? t('account.email.code.fail'))
-      if (settingsCaptchaRequired.value) await refreshSettingsCaptcha()
+      const msg = error?.response?.data?.error ?? t('account.email.code.fail')
+      toast(msg)
+      if (needsHumanVerify(error)) {
+        const next = challengeFromError(error)
+        if (next) emailChallenge.value = next
+        emailVerifyRef.value?.open(emailChallenge.value, msg)
+      } else {
+        emailVerifyRef.value?.close()
+      }
     } finally {
       emailCodeSending.value = false
+      emailCaptcha = null
     }
   }
 

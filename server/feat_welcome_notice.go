@@ -108,6 +108,17 @@ func (a *App) sendWelcomeNotice(userID string) {
 		CreatedAt:      now,
 	}
 	a.Store.Lock()
+	// 去重：同一用户已收到过相同欢迎内容（重试/重复创建），或系统通知里已有同内容的全体通知（管理员曾以系统通知发布过相同文案），
+	// 不再重复发送，避免「系统通知」里出现两条一模一样的欢迎消息。
+	for _, existing := range a.Store.MessagesOf(systemNoticeConvID) {
+		if existing == nil || existing.Recalled || existing.Content != content {
+			continue
+		}
+		if existing.TargetUserId == userID || existing.TargetUserId == "" {
+			a.Store.Unlock()
+			return
+		}
+	}
 	conv := a.Store.EnsureSystemConversationLocked()
 	a.Store.Messages = append(a.Store.Messages, msg)
 	a.Store.MsgIndexAdd(msg)

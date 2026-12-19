@@ -11,6 +11,8 @@ import (
 
 type changeWxIdRequest struct {
 	WxId      string
+	CaptchaId *string
+	Captcha   *string
 	PassToken *string
 }
 
@@ -27,6 +29,8 @@ type updateProfileRequest struct {
 	Gender    *string
 	Avatar    *string
 	Privacy   map[string]bool
+	CaptchaId *string
+	Captcha   *string
 	PassToken *string
 }
 
@@ -203,22 +207,24 @@ func (a *App) handleChangeWxId(w http.ResponseWriter, r *http.Request) {
 	if req.PassToken != nil {
 		passToken = *req.PassToken
 	}
-	if len(passToken) > 512 || len(req.WxId) > 64 {
+	captchaId, captcha := "", ""
+	if req.CaptchaId != nil {
+		captchaId = *req.CaptchaId
+	}
+	if req.Captcha != nil {
+		captcha = *req.Captcha
+	}
+	if len(passToken) > 512 || len(captchaId) > 64 || len(captcha) > 16 || len(req.WxId) > 64 {
 		fail(w, http.StatusBadRequest, "请求参数不正确")
 		return
 	}
-	pass := a.Slider.ConsumePass(passToken, ip)
-	if pass != SliderPassOK {
+	human := a.verifyHuman(r, captchaId, captcha, passToken, ip)
+	if !human.Passed {
+		a.Guard.RecordFailure(ip, "", a.Sec)
 		a.Log.Write("auth", map[string]any{
-			"ts": Now(), "result": "wxid-slider-missing", "user": me, "ip": ip,
+			"ts": Now(), "result": "wxid-" + human.Reason, "user": me, "ip": ip,
 		})
-		errMsg := "修改大面号前请先完成安全验证"
-		if pass == SliderPassNotReady {
-			errMsg = "安全检测尚未完成，请稍候重试"
-		}
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": errMsg, "needCaptcha": true,
-		})
+		failChallenge(w, http.StatusBadRequest, human.Msg, human.Mode)
 		return
 	}
 
@@ -522,30 +528,30 @@ func (a *App) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 			writeRateLimit(w, retry, "资料修改过于频繁，%d 秒后再试")
 			return
 		}
-		// 人机验证（强制、不可关闭）：服务端无条件校验一次性滑块
+		// 人机验证（强制、不可关闭）：服务端按环境判定滑块/图形验证码，两种凭据都只能一次性使用
 		passToken := ""
 		if req.PassToken != nil {
 			passToken = *req.PassToken
 		}
-		if len(passToken) > 512 {
+		captchaId, captcha := "", ""
+		if req.CaptchaId != nil {
+			captchaId = *req.CaptchaId
+		}
+		if req.Captcha != nil {
+			captcha = *req.Captcha
+		}
+		if len(passToken) > 512 || len(captchaId) > 64 || len(captcha) > 16 {
 			fail(w, http.StatusBadRequest, "请求参数不正确")
 			return
 		}
 		ip := clientIP(r)
-		pass := a.Slider.ConsumePass(passToken, ip)
-		if pass != SliderPassOK {
-			result := "profile-slider-missing"
-			errMsg := "修改资料前请先完成安全验证"
-			if pass == SliderPassNotReady {
-				result = "profile-slider-not-ready"
-				errMsg = "安全检测尚未完成，请稍候重试"
-			}
+		human := a.verifyHuman(r, captchaId, captcha, passToken, ip)
+		if !human.Passed {
+			a.Guard.RecordFailure(ip, "", a.Sec)
 			a.Log.Write("auth", map[string]any{
-				"ts": Now(), "result": result, "user": me, "ip": ip,
+				"ts": Now(), "result": "profile-" + human.Reason, "user": me, "ip": ip,
 			})
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error": errMsg, "needCaptcha": true,
-			})
+			failChallenge(w, http.StatusBadRequest, human.Msg, human.Mode)
 			return
 		}
 	}
@@ -692,42 +698,22 @@ func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if req.Captcha != nil {
 		captcha = *req.Captcha
 	}
-	if len(captchaId) > 64 || len(captcha) > 16 {
-		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
-		return
-	}
-	if !a.Captcha.Verify(captchaId, captcha, ip) {
-		a.Guard.RecordFailure(ip, "", a.Sec)
-		a.Log.Write("auth", map[string]any{
-			"ts": Now(), "result": "captcha-fail", "action": "change-password", "user": me, "ip": ip,
-		})
-		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
-		return
-	}
-
 	passToken := ""
 	if req.PassToken != nil {
 		passToken = *req.PassToken
 	}
-	if len(passToken) > 512 {
+	if len(captchaId) > 64 || len(captcha) > 16 || len(passToken) > 512 {
 		fail(w, http.StatusBadRequest, "请求参数不正确")
 		return
 	}
-	pass := a.Slider.ConsumePass(passToken, ip)
-	if pass != SliderPassOK {
+	// 人机验证：正常环境滑块弹窗、异常环境图形验证码弹窗，二者由服务端按请求环境强制判定，不能互相替代。
+	human := a.verifyHuman(r, captchaId, captcha, passToken, ip)
+	if !human.Passed {
 		a.Guard.RecordFailure(ip, "", a.Sec)
-		result := "slider-missing"
-		errMsg := "请先完成滑块验证"
-		if pass == SliderPassNotReady {
-			result = "slider-not-ready"
-			errMsg = "操作太快，请稍候再试"
-		}
 		a.Log.Write("auth", map[string]any{
-			"ts": Now(), "result": result, "action": "change-password", "user": me, "ip": ip,
+			"ts": Now(), "result": human.Reason, "action": "change-password", "user": me, "ip": ip,
 		})
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": errMsg, "needSlider": true,
-		})
+		failChallenge(w, http.StatusBadRequest, human.Msg, human.Mode)
 		return
 	}
 

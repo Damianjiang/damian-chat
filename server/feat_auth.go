@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,6 +41,7 @@ type authEmailCodeRequest struct {
 	Purpose   string
 	CaptchaId string
 	Captcha   string
+	PassToken string
 }
 
 type authEmailLoginRequest struct {
@@ -198,6 +201,24 @@ func (a *App) handleLoginBg(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleCaptcha(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
+	// 图形验证码签发同样限流（按 IP 与 /24 网段），防止批量刷图做离线识别或耗尽内存。
+	var retry int
+	if a.ActionRL != nil {
+		over := a.ActionRL.IsOverLimit("captcha-gen", ip, captchaRateLimit, captchaRateWindow, &retry)
+		if !over {
+			if sk := ipSubnetKey(ip); sk != "" {
+				over = a.ActionRL.IsOverLimit("captcha-gen", "net:"+sk, captchaRateLimit*4, captchaRateWindow, &retry)
+			}
+		}
+		if over {
+			if retry < 1 {
+				retry = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(retry))
+			fail(w, http.StatusTooManyRequests, fmt.Sprintf("操作过于频繁，%d 秒后再试", retry))
+			return
+		}
+	}
 	id, dataURL := a.Captcha.Generate(ip)
 	ok(w, map[string]any{"captchaId": id, "image": dataURL})
 }
@@ -212,10 +233,12 @@ func (a *App) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	if registerMode == "email" {
 		registerOpen = smtpReady
 	}
-	// 人机验证为强制项，policy 始终返回开启，前端不能据此降级跳过
+	// 人机验证为强制项，policy 始终返回开启，前端不能据此降级跳过；
+	// challenge 告诉前端本次环境应使用弹窗滑块（slider）还是图形验证码（captcha）。
 	ok(w, map[string]any{
 		"slider":        true,
 		"captcha":       true,
+		"challenge":     a.challengeModeFor(r),
 		"registerOpen":  registerOpen,
 		"registerMode":  registerMode,
 		"smtpReady":     smtpReady,
@@ -235,7 +258,7 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 	if purpose == "" {
 		purpose = "register"
 	}
-	if len(req.Email) > 254 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(purpose) > 16 || !validEmailPurpose(purpose) {
+	if len(req.Email) > 254 || len(req.CaptchaId) > 64 || len(req.Captcha) > 16 || len(req.PassToken) > 512 || len(purpose) > 16 || !validEmailPurpose(purpose) {
 		fail(w, http.StatusBadRequest, "请求参数不正确")
 		return
 	}
@@ -253,8 +276,12 @@ func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
-		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
+	// 人机验证：所有用途（注册/登录/绑定邮箱）统一按服务端判定的环境选择验证方式，
+	// 正常环境只认一次性滑块票据，异常环境只认一次性图形验证码，两种凭据不能互相替代。
+	res := a.verifyHuman(r, req.CaptchaId, req.Captcha, req.PassToken, ip)
+	if !res.Passed {
+		a.Guard.RecordFailure(ip, "", a.Sec)
+		failChallenge(w, http.StatusBadRequest, res.Msg, res.Mode)
 		return
 	}
 
@@ -328,24 +355,11 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
+	human := a.verifyHuman(r, req.CaptchaId, req.Captcha, req.PassToken, ip)
+	if !human.Passed {
 		a.Guard.RecordFailure(ip, "", a.Sec)
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "captcha-fail", "account": account, "ip": ip, "ua": ua})
-		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
-		return
-	}
-
-	pass := a.Slider.ConsumePass(req.PassToken, ip)
-	if pass != SliderPassOK {
-		a.Guard.RecordFailure(ip, "", a.Sec)
-		reason := "slider-missing"
-		msg := "请先完成滑块验证"
-		if pass == SliderPassNotReady {
-			reason = "slider-not-ready"
-			msg = "安全检测尚未完成，请稍候重试"
-		}
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": reason, "account": account, "ip": ip, "ua": ua})
-		fail(w, http.StatusBadRequest, msg)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": human.Reason, "account": account, "ip": ip, "ua": ua})
+		failChallenge(w, http.StatusBadRequest, human.Msg, human.Mode)
 		return
 	}
 
@@ -462,23 +476,11 @@ func (a *App) handleLoginEmail(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, blocked)
 		return
 	}
-	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
+	human := a.verifyHuman(r, req.CaptchaId, req.Captcha, req.PassToken, ip)
+	if !human.Passed {
 		a.Guard.RecordFailure(ip, "", a.Sec)
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-login-captcha-fail", "account": email, "ip": ip, "ua": ua})
-		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
-		return
-	}
-	pass := a.Slider.ConsumePass(req.PassToken, ip)
-	if pass != SliderPassOK {
-		a.Guard.RecordFailure(ip, "", a.Sec)
-		reason := "slider-missing"
-		msg := "请先完成滑块验证"
-		if pass == SliderPassNotReady {
-			reason = "slider-not-ready"
-			msg = "安全检测尚未完成，请稍候重试"
-		}
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": reason, "account": email, "ip": ip, "ua": ua})
-		fail(w, http.StatusBadRequest, msg)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "email-" + human.Reason, "account": email, "ip": ip, "ua": ua})
+		failChallenge(w, http.StatusBadRequest, human.Msg, human.Mode)
 		return
 	}
 
@@ -582,24 +584,11 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.Captcha.Verify(req.CaptchaId, req.Captcha, ip) {
+	human := a.verifyHuman(r, req.CaptchaId, req.Captcha, req.PassToken, ip)
+	if !human.Passed {
 		a.Guard.RecordFailure(ip, "", a.Sec)
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "captcha-fail", "account": account, "ip": ip, "ua": ua})
-		fail(w, http.StatusBadRequest, "图形验证码错误或已过期，请刷新重试")
-		return
-	}
-
-	pass := a.Slider.ConsumePass(req.PassToken, ip)
-	if pass != SliderPassOK {
-		a.Guard.RecordFailure(ip, "", a.Sec)
-		reason := "slider-missing"
-		msg := "请先完成滑块验证"
-		if pass == SliderPassNotReady {
-			reason = "slider-not-ready"
-			msg = "安全检测尚未完成，请稍候重试"
-		}
-		a.Log.Write("auth", map[string]any{"ts": Now(), "result": reason, "account": account, "ip": ip, "ua": ua})
-		fail(w, http.StatusBadRequest, msg)
+		a.Log.Write("auth", map[string]any{"ts": Now(), "result": human.Reason, "account": account, "ip": ip, "ua": ua})
+		failChallenge(w, http.StatusBadRequest, human.Msg, human.Mode)
 		return
 	}
 

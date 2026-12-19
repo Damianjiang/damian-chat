@@ -1,6 +1,6 @@
 <script setup lang="ts">
 
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 
 import { fetchAdminCaptcha } from '../api'
 import { adminAuth, loginAdmin, bootAuth } from '../auth'
@@ -24,6 +24,8 @@ const captchaId = ref('')
 const captchaImg = ref('')
 const captchaLoading = ref(false)
 const captchaFailed = ref(false)
+const captchaOpen = ref(false)
+const captchaError = ref('')
 const captchaInput = ref<{ focus: () => void } | null>(null)
 const usernameInput = ref<{ focus: () => void } | null>(null)
 
@@ -45,14 +47,15 @@ const currentThemeIcon = computed(() => {
 })
 const currentLangShort = computed(() => LOCALES.find(l => l.value === locale.value)?.short ?? '')
 
-async function loadCaptcha (): Promise<void> {
+async function loadCaptcha (keepError = false): Promise<void> {
+  if (!keepError) captchaError.value = ''
   captchaLoading.value = true
   captchaFailed.value = false
+  captchaCode.value = ''
   try {
     const res = await fetchAdminCaptcha()
     captchaId.value = res.id
     captchaImg.value = res.image
-    captchaCode.value = ''
   } catch {
     captchaFailed.value = true
     captchaId.value = ''
@@ -70,9 +73,16 @@ function validate (): string {
   const username = form.username.trim()
   if (!username) return t('login.usernameRequired')
   if (!form.password) return t('login.passwordRequired')
-  if (!captchaId.value) return t('login.captchaFailed')
-  if (!captchaCode.value.trim()) return t('login.captchaRequired')
   return ''
+}
+
+async function openCaptcha (): Promise<void> {
+  errorText.value = ''
+  captchaError.value = ''
+  captchaOpen.value = true
+  await loadCaptcha()
+  await nextTick()
+  captchaInput.value?.focus()
 }
 
 async function submit (): Promise<void> {
@@ -83,20 +93,39 @@ async function submit (): Promise<void> {
     errorText.value = invalid
     return
   }
+  // 人机验证统一在弹窗内完成，避免验证码输入框直接暴露在登录表单上
+  await openCaptcha()
+}
+
+async function confirmCaptcha (): Promise<void> {
+  if (busy.value || isSetup.value || captchaLoading.value) return
+  if (!captchaId.value) {
+    captchaError.value = t('login.captchaFailed')
+    await loadCaptcha(true)
+    return
+  }
+  if (!captchaCode.value.trim()) {
+    captchaError.value = t('login.captchaRequired')
+    return
+  }
+  errorText.value = ''
+  captchaError.value = ''
   busy.value = true
   try {
-    const payload = {
+    await loginAdmin({
       username: form.username.trim(),
       password: form.password,
       captchaId: captchaId.value,
       captcha: captchaCode.value.trim(),
-    }
-    await loginAdmin(payload)
+    })
+    captchaOpen.value = false
     showToast(t('login.success'), 'success')
   } catch (err) {
-    errorText.value = err instanceof Error ? err.message : String(err)
+    const msg = err instanceof Error ? err.message : String(err)
+    errorText.value = msg
+    captchaError.value = msg
     // 验证码一次性：失败后立即换新
-    await loadCaptcha()
+    await loadCaptcha(true)
     await nextTick()
     captchaInput.value?.focus()
   } finally {
@@ -125,16 +154,11 @@ async function retryBoot (): Promise<void> {
 watch(() => adminAuth.state, (st) => {
   if (st === 'login') {
     errorText.value = ''
-    void loadCaptcha()
+    captchaError.value = ''
+    captchaOpen.value = false
     nextTick(() => { usernameInput.value?.focus() })
   }
 }, { immediate: true })
-
-onMounted(() => {
-  if (!captchaId.value && !captchaLoading.value && adminAuth.state === 'login') {
-    void loadCaptcha()
-  }
-})
 </script>
 
 <template>
@@ -248,35 +272,6 @@ onMounted(() => {
             @click:append-inner="showPass = !showPass"
           />
 
-          <div class="d-flex ga-2 align-start mb-4">
-            <v-text-field
-              ref="captchaInput"
-              v-model="captchaCode"
-              :label="t('login.captcha')"
-              :placeholder="t('login.captchaPlaceholder')"
-              append-inner-icon="mdi-refresh"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              maxlength="8"
-              :disabled="busy"
-              class="flex-grow-1"
-              @click:append-inner="!captchaLoading && !busy && loadCaptcha()"
-            />
-            <v-sheet color="surface-variant" rounded="lg"
-              width="130"
-              height="56"
-              class="d-flex align-center justify-center overflow-hidden flex-shrink-0"
-              :class="captchaLoading ? 'opacity-70' : 'cursor-pointer'"
-              @click="!captchaLoading && loadCaptcha()"
-            >
-              <v-img v-if="captchaImg" :src="captchaImg" width="130" height="56" cover />
-              <span v-else class="text-caption text-medium-emphasis text-center pa-1">
-                {{ captchaFailed ? t('login.captchaFailed') : t('login.captchaLoading') }}
-              </span>
-            </v-sheet>
-          </div>
-
           <v-btn
             type="submit"
             color="primary"
@@ -292,5 +287,63 @@ onMounted(() => {
       </v-card-text>
     </v-card>
     </v-fade-transition>
+
+    <v-dialog v-model="captchaOpen" max-width="380" persistent>
+      <v-card>
+        <v-card-title class="text-subtitle-1 font-weight-medium d-flex align-center">
+          {{ t('login.captcha') }}
+          <v-spacer />
+          <v-btn :aria-label="t('common.close')" :disabled="busy" icon="mdi-close" size="small" variant="text" @click="captchaOpen = false" />
+        </v-card-title>
+        <v-card-text>
+          <div class="text-body-2 text-medium-emphasis mb-3">{{ t('login.captchaTip') }}</div>
+          <div class="d-flex justify-center mb-3">
+            <v-sheet
+              color="surface-variant"
+              rounded="lg"
+              width="210"
+              height="60"
+              class="d-flex align-center justify-center overflow-hidden flex-shrink-0"
+              :class="captchaLoading ? 'opacity-70' : 'cursor-pointer'"
+              :title="t('login.captchaRefresh')"
+              @click="!captchaLoading && !busy && loadCaptcha()"
+            >
+              <v-img v-if="captchaImg" :src="captchaImg" width="210" height="60" cover />
+              <span v-else class="text-caption text-medium-emphasis text-center pa-1">
+                {{ captchaFailed ? t('login.captchaFailed') : t('login.captchaLoading') }}
+              </span>
+            </v-sheet>
+          </div>
+          <v-text-field
+            ref="captchaInput"
+            v-model="captchaCode"
+            :label="t('login.captcha')"
+            :placeholder="t('login.captchaPlaceholder')"
+            append-inner-icon="mdi-refresh"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            maxlength="8"
+            :disabled="busy"
+            @click:append-inner="!captchaLoading && !busy && loadCaptcha()"
+            @keyup.enter="confirmCaptcha"
+          />
+          <v-alert v-if="captchaError" type="error" variant="tonal" density="compact" class="mt-3" role="alert">
+            {{ captchaError }}
+          </v-alert>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" :disabled="busy" @click="captchaOpen = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn
+            color="primary"
+            variant="flat"
+            :loading="busy"
+            :disabled="!captchaCode.trim() || !captchaId || captchaLoading || busy"
+            @click="confirmCaptcha"
+          >{{ t('common.confirm') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-sheet>
 </template>

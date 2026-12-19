@@ -35,7 +35,7 @@ func NewCaptchaService(a *App) *CaptchaService {
 
 func (c *CaptchaService) Generate(ip string) (id, dataURL string) {
 	const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	buf := make([]byte, 4)
+	buf := make([]byte, 5)
 	for i := range buf {
 		buf[i] = chars[randomInt(len(chars))]
 	}
@@ -102,27 +102,37 @@ var captchaPalette = [][3]byte{
 }
 
 func renderCaptcha(code string) []byte {
-	canvas := newRaster(132, 46)
+	const w, h = 168, 48
+	canvas := newRaster(w, h)
 	canvas.verticalGradient([3]byte{0xf2, 0xf3, 0xf5}, [3]byte{0xe4, 0xe7, 0xeb})
 
-	for i := 0; i < 3; i++ {
+	// 5 条干扰线 + 更密的噪点，提高脚本模板匹配/OCR 难度（正常用户仍可辨认）。
+	for i := 0; i < 5; i++ {
 		col := captchaPalette[randomInt(len(captchaPalette))]
 		canvas.line(
-			float64(randomInt(132)), float64(randomInt(46)),
-			float64(randomInt(132)), float64(randomInt(46)),
-			1.2, col[0], col[1], col[2], 0.35)
+			float64(randomInt(w)), float64(randomInt(h)),
+			float64(randomInt(w)), float64(randomInt(h)),
+			1.2, col[0], col[1], col[2], 0.4)
 	}
 
 	for i := 0; i < len(code); i++ {
 		col := captchaPalette[randomInt(len(captchaPalette))]
 		strokeFontDraw(canvas, rune(code[i]),
-			6+float64(i*30), 8+float64(randomIntRange(-3, 3)),
-			1.05+float64(randomIntRange(-8, 12))/100.0,
-			float64(randomIntRange(-22, 22)), 1.4,
-			col[0], col[1], col[2], 0.92, 2.2)
+			8+float64(i*31), 9+float64(randomIntRange(-4, 4)),
+			1.02+float64(randomIntRange(-10, 12))/100.0,
+			float64(randomIntRange(-26, 26)), 1.5,
+			col[0], col[1], col[2], 0.94, 2.3)
 	}
 
-	canvas.noise(30, 0xc9, 0xcc, 0xd1, 0.6)
+	// 叠在字符上的细干扰线与噪点
+	for i := 0; i < 2; i++ {
+		col := captchaPalette[randomInt(len(captchaPalette))]
+		canvas.line(
+			float64(randomInt(w)), float64(randomInt(h)),
+			float64(randomInt(w)), float64(randomInt(h)),
+			1.0, col[0], col[1], col[2], 0.28)
+	}
+	canvas.noise(70, 0xbd, 0xc1, 0xc7, 0.7)
 	return canvas.toPng()
 }
 

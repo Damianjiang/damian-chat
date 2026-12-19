@@ -266,7 +266,7 @@
 
     <v-snackbar v-model="snack" :timeout="1800">{{ snackMsg }}</v-snackbar>
 
-    <slider-captcha ref="sliderRef" @success="onSliderPass" @close="onSliderClose" />
+    <verify-dialog ref="verifyRef" @success="onSliderPass" @captcha="onCaptchaSubmit" @close="onVerifyClose" />
   </v-sheet>
 </template>
 
@@ -276,7 +276,8 @@
   import { useRouter } from 'vue-router'
   import type { User } from '@/types'
   import UserAvatar from '@/components/UserAvatar.vue'
-  import SliderCaptcha from '@/components/SliderCaptcha.vue'
+  import VerifyDialog from '@/components/VerifyDialog.vue'
+  import { challengeFromError, needsHumanVerify, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
   import { uploadSmart } from '@/lib/upload'
@@ -290,9 +291,11 @@
   const smartBack = useSmartBack()
   const auth = useAuthStore()
 
-  const sliderRef = ref<{ open: () => void } | null>(null)
+  const verifyRef = ref<VerifyDialogExpose | null>(null)
 
-  let pendingProfileWrite: { payload: Record<string, unknown>, msg: string } | null = null
+  interface ProfileWriteJob { payload: Record<string, unknown>, msg: string }
+  let pendingProfileWrite: ProfileWriteJob | null = null
+  let verifyMode: ChallengeMode = 'slider'
 
   const meId = computed(() => auth.user?.id ?? 'me')
 
@@ -449,14 +452,39 @@
       applyProfile(res.data as Partial<User>, msg)
       return true
     } catch (error: any) {
-      // 服务端要求人机验证（改昵称/签名/头像等身份字段）：弹滑块，通过后带一次性 passToken 重试。安全由服务端强制 —— 这里只是把验证界面呈现出来，删掉这段 JS 也绕不过去。
-      if (error?.response?.data?.needCaptcha) {
+      // 服务端要求人机验证（改昵称/签名/头像等身份字段）：按服务端判定弹出滑块或图形验证码，通过后带一次性凭据重试。
+      // 安全由服务端强制 —— 这里只是把验证界面呈现出来，删掉这段 JS 也绕不过去。
+      if (needsHumanVerify(error)) {
         pendingProfileWrite = { payload, msg }
-        sliderRef.value?.open()
+        verifyMode = challengeFromError(error) ?? verifyMode
+        verifyRef.value?.open(verifyMode, error?.response?.data?.error ?? '')
         return false
       }
       toast(error?.response?.data?.error ?? t('profile.save.fail'))
       return false
+    }
+  }
+
+  async function retryPatch (job: ProfileWriteJob, extra: Record<string, unknown>): Promise<void> {
+    try {
+      const res = await api.put('/users/me', { ...job.payload, ...extra })
+      pendingProfileWrite = null
+      verifyRef.value?.close()
+      applyProfile(res.data as Partial<User>, job.msg)
+      if (typeof job.payload.avatar === 'string') {
+        avatarDialog.value = false
+        resetAvatarPicker()
+      }
+    } catch (error: any) {
+      if (needsHumanVerify(error)) {
+        pendingProfileWrite = job
+        verifyMode = challengeFromError(error) ?? verifyMode
+        verifyRef.value?.open(verifyMode, error?.response?.data?.error ?? '')
+        return
+      }
+      pendingProfileWrite = null
+      verifyRef.value?.close()
+      toast(error?.response?.data?.error ?? t('profile.save.fail'))
     }
   }
 
@@ -466,26 +494,17 @@
     if (!job) return
     void (async () => {
       await sleep(1500)
-      try {
-        const res = await api.put('/users/me', { ...job.payload, passToken })
-        applyProfile(res.data as Partial<User>, job.msg)
-
-        if (typeof job.payload.avatar === 'string') {
-          avatarDialog.value = false
-          resetAvatarPicker()
-        }
-      } catch (error: any) {
-        if (error?.response?.data?.needCaptcha) {
-          pendingProfileWrite = job
-          sliderRef.value?.open()
-          return
-        }
-        toast(error?.response?.data?.error ?? t('profile.save.fail'))
-      }
+      await retryPatch(job, { passToken })
     })()
   }
 
-  function onSliderClose () {
+  function onCaptchaSubmit (payload: CaptchaPayload) {
+    const job = pendingProfileWrite
+    if (!job) return
+    void retryPatch(job, { captchaId: payload.captchaId, captcha: payload.captcha })
+  }
+
+  function onVerifyClose () {
     pendingProfileWrite = null
   }
 
