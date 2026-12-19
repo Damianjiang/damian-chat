@@ -87,6 +87,7 @@ func (a *App) securityBody() map[string]any {
 		"statusShowRuntime":      s.StatusShowRuntime,
 		"statusShowCF":           s.StatusShowCF,
 		"file":                   filepath.Base(securityFilePath()),
+		"smtpProviders":          smtpProvidersPayload(),
 	}
 }
 
@@ -198,17 +199,11 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 		next.SmtpUser = strings.TrimSpace(*req.SmtpUser)
 		if next.SmtpUser != "" {
 			if len(next.SmtpUser) > 254 || !validEmail(next.SmtpUser) {
-				fail(w, http.StatusBadRequest, "请输入正确的 QQ 邮箱地址")
+				fail(w, http.StatusBadRequest, "请输入正确的邮箱地址")
 				return
 			}
-			if isQQMailbox(next.SmtpUser) {
-				// QQ / Foxmail 邮箱固定走 smtp.qq.com:465 SSL，发件人必须是邮箱本身
-				next.SmtpHost = "smtp.qq.com"
-				next.SmtpPort = 465
-				next.SmtpSsl = true
-				next.SmtpFrom = next.SmtpUser
-			} else if strings.TrimSpace(next.SmtpHost) == "" {
-				fail(w, http.StatusBadRequest, "邮件服务目前仅支持 QQ 邮箱（@qq.com / @foxmail.com）")
+			if strings.TrimSpace(next.SmtpHost) == "" && smtpProviderFor(next.SmtpUser) == nil {
+				fail(w, http.StatusBadRequest, "未识别该邮箱服务商，请选择服务商或填写 SMTP 服务器地址")
 				return
 			}
 		} else {
@@ -216,11 +211,31 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 			next.SmtpFrom = ""
 		}
 	}
+	// 端口与加密方式按常规约定对齐，避免管理端选错导致发信失败。
+	if next.SmtpPort == 465 {
+		next.SmtpSsl = true
+	} else if next.SmtpPort == 587 {
+		next.SmtpSsl = false
+	}
+	// 主流服务商要求 From 与登录账号一致时，保存值也统一，保证后台回显与实际发信一致。
+	if p := smtpProviderByHost(next.SmtpHost); p != nil && p.ForceFrom {
+		next.SmtpFrom = next.SmtpUser
+	} else if p2 := smtpProviderFor(next.SmtpUser); p2 != nil && p2.ForceFrom && strings.TrimSpace(next.SmtpHost) == "" {
+		next.SmtpFrom = next.SmtpUser
+	}
 	for _, v := range []string{next.SmtpHost, next.SmtpUser, next.SmtpPass, next.SmtpFrom} {
 		if strings.ContainsAny(v, "\r\n") {
 			fail(w, http.StatusBadRequest, "邮件配置包含非法字符")
 			return
 		}
+	}
+	if strings.TrimSpace(next.SmtpHost) != "" && !validSMTPHost(strings.TrimSpace(next.SmtpHost)) {
+		fail(w, http.StatusBadRequest, "SMTP 服务器地址格式不正确")
+		return
+	}
+	if strings.TrimSpace(next.SmtpFrom) != "" && !validMailHeaderAddress(next.SmtpFrom) {
+		fail(w, http.StatusBadRequest, "发件人地址格式不正确")
+		return
 	}
 
 	// Cloudflare 接入：token 只保存，不回显；Zone ID 必须为 32 位十六进制
@@ -312,7 +327,7 @@ func friendlySMTPError(err error) string {
 	lower := strings.ToLower(msg)
 	switch {
 	case strings.Contains(msg, "535") || strings.Contains(lower, "auth") || strings.Contains(lower, "password"):
-		return "QQ 邮箱授权码不正确，或对应邮箱尚未开启 SMTP 服务"
+		return "SMTP 授权码不正确，或对应邮箱尚未开启 SMTP 服务"
 	case strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
 		return "连接 SMTP 服务器超时，请检查服务器网络"
 	case strings.Contains(lower, "x509") || strings.Contains(lower, "tls") || strings.Contains(lower, "certificate"):
@@ -331,7 +346,7 @@ func (a *App) handleAdminTestEmail(w http.ResponseWriter, r *http.Request) {
 	_ = readJSON(r, &req)
 	sec := a.Sec
 	if _, ok := resolveSMTP(sec); !ok {
-		fail(w, http.StatusBadRequest, "请先填写并保存 QQ 邮箱地址和 SMTP 授权码")
+		fail(w, http.StatusBadRequest, "请先填写并保存邮箱地址和 SMTP 授权码")
 		return
 	}
 	to := normalizeEmail(req.To)

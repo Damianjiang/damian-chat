@@ -129,6 +129,57 @@
               </v-card>
             </v-col>
 
+            <v-col v-if="resourceSeries.length" cols="12" lg="6">
+              <v-card variant="flat" rounded="lg" class="h-100">
+                <v-card-title class="d-flex flex-wrap align-center ga-2">
+                  <v-icon icon="mdi-chart-line" size="18" />
+                  <span class="text-subtitle-2 font-weight-medium">{{ t('status.chart.resource') }}</span>
+                  <v-spacer />
+                  <span class="text-caption text-medium-emphasis">{{ t('status.chart.recent', { n: historyMinutes }) }}</span>
+                </v-card-title>
+                <v-card-text>
+                  <div class="d-flex flex-wrap ga-3 mb-2">
+                    <span v-for="s in resourceSeries" :key="s.name" class="d-flex align-center ga-1 text-caption text-medium-emphasis">
+                      <span class="wx-trend-legend" :style="{ background: s.color }" />{{ s.name }}
+                    </span>
+                  </div>
+                  <trend-chart
+                    :series="resourceSeries"
+                    :labels="historyLabels"
+                    :max="100"
+                    :height="170"
+                    :format="v => fmtPercent(v)"
+                    :empty-text="t('status.chart.empty')"
+                  />
+                </v-card-text>
+              </v-card>
+            </v-col>
+
+            <v-col v-if="trafficSeries.length" cols="12" lg="6">
+              <v-card variant="flat" rounded="lg" class="h-100">
+                <v-card-title class="d-flex flex-wrap align-center ga-2">
+                  <v-icon icon="mdi-chart-areaspline" size="18" />
+                  <span class="text-subtitle-2 font-weight-medium">{{ t('status.chart.traffic') }}</span>
+                  <v-spacer />
+                  <span class="text-caption text-medium-emphasis">{{ t('status.chart.recent', { n: historyMinutes }) }}</span>
+                </v-card-title>
+                <v-card-text>
+                  <div class="d-flex flex-wrap ga-3 mb-2">
+                    <span v-for="s in trafficSeries" :key="s.name" class="d-flex align-center ga-1 text-caption text-medium-emphasis">
+                      <span class="wx-trend-legend" :style="{ background: s.color }" />{{ s.name }}
+                    </span>
+                  </div>
+                  <trend-chart
+                    :series="trafficSeries"
+                    :labels="historyLabels"
+                    :height="170"
+                    :format="v => fmtRate(v)"
+                    :empty-text="t('status.chart.empty')"
+                  />
+                </v-card-text>
+              </v-card>
+            </v-col>
+
             <v-col v-if="runtime" cols="12">
               <v-card variant="flat" rounded="lg">
                 <v-card-title class="text-body-2 text-medium-emphasis font-weight-regular py-2">
@@ -206,8 +257,28 @@
                         </v-sheet>
                       </v-col>
                     </v-row>
+                    <template v-if="cfHourSeries.length">
+                      <div class="text-caption text-medium-emphasis mb-1">{{ t('status.cf.hours') }}</div>
+                      <trend-chart
+                        :series="cfHourSeries"
+                        :labels="cfHours.map(h => shortClock(h.ts))"
+                        :height="140"
+                        :format="v => fmtNum(v)"
+                        :empty-text="t('status.cf.empty')"
+                      />
+                    </template>
+                    <template v-if="cfBytesSeries.length">
+                      <div class="text-caption text-medium-emphasis mb-1 mt-3">{{ t('status.cf.daysBytes') }}</div>
+                      <trend-chart
+                        :series="cfBytesSeries"
+                        :labels="cfDays.map(d => shortDate(d.date))"
+                        :height="140"
+                        :format="v => fmtBytes(v)"
+                        :empty-text="t('status.cf.empty')"
+                      />
+                    </template>
                     <template v-if="cfDays.length">
-                      <div class="text-caption text-medium-emphasis mb-1">{{ t('status.cf.sevenDays') }}</div>
+                      <div class="text-caption text-medium-emphasis mb-1 mt-3">{{ t('status.cf.sevenDays') }}</div>
                       <div class="d-flex align-end ga-1" style="height: 120px">
                         <div
                           v-for="d in cfDays"
@@ -247,6 +318,26 @@
   import { api, getAccessToken } from '@/lib/api'
   import { t } from '@/lib/i18n'
   import { setSiteName, siteName } from '@/lib/site'
+  import TrendChart, { type TrendSeries } from '@/components/TrendChart.vue'
+
+  interface MetricPoint {
+    ts: number
+    cpu?: number
+    mem?: number
+    rxBps?: number
+    txBps?: number
+    rxTotal?: number
+    txTotal?: number
+    heapMb?: number
+    goroutines?: number
+    online?: number
+  }
+
+  interface CloudflareHour {
+    ts: number
+    requests: number
+    bytes: number
+  }
 
   interface CloudflareDay {
     date: string
@@ -270,6 +361,7 @@
     threats?: number
     uniques?: number
     days?: CloudflareDay[]
+    hours?: CloudflareHour[]
   }
 
   interface StatusData {
@@ -299,6 +391,8 @@
       startedAt?: string
     }
     cloudflare?: CloudflareStats
+    history?: MetricPoint[]
+    historyIntervalSeconds?: number
   }
 
   const router = useRouter()
@@ -310,8 +404,43 @@
 
   const runtime = computed(() => data.value?.runtime ?? null)
   const cfDays = computed(() => data.value?.cloudflare?.days ?? [])
+  const cfHours = computed(() => data.value?.cloudflare?.hours ?? [])
   const cfMax = computed(() => Math.max(1, ...cfDays.value.map(d => d.requests ?? 0)))
   const displaySiteName = computed(() => data.value?.siteName || siteName.value || '大面聊天')
+
+  const history = computed<MetricPoint[]>(() => data.value?.history ?? [])
+  const historyMinutes = computed(() => Math.max(1, Math.round(history.value.length * (data.value?.historyIntervalSeconds ?? 6) / 60)))
+  const historyLabels = computed(() => history.value.map(p => shortClock(p.ts)))
+  const resourceSeries = computed<TrendSeries[]>(() => {
+    const out: TrendSeries[] = []
+    if (history.value.some(p => p.cpu !== undefined)) {
+      out.push({ name: t('status.cpu.title'), color: 'rgb(var(--v-theme-primary))', values: history.value.map(p => p.cpu ?? 0) })
+    }
+    if (history.value.some(p => p.mem !== undefined)) {
+      out.push({ name: t('status.memory.title'), color: 'rgb(var(--v-theme-secondary))', values: history.value.map(p => p.mem ?? 0) })
+    }
+    return out
+  })
+  const trafficSeries = computed<TrendSeries[]>(() => {
+    if (!history.value.some(p => p.rxBps !== undefined)) return []
+    return [
+      { name: t('status.network.down'), color: 'rgb(var(--v-theme-success))', values: history.value.map(p => p.rxBps ?? 0) },
+      { name: t('status.network.up'), color: 'rgb(var(--v-theme-info))', values: history.value.map(p => p.txBps ?? 0) },
+    ]
+  })
+  const cfHourSeries = computed<TrendSeries[]>(() => cfHours.value.length
+    ? [{ name: t('status.cf.requests'), color: 'rgb(var(--v-theme-primary))', values: cfHours.value.map(h => h.requests ?? 0) }]
+    : [])
+  const cfBytesSeries = computed<TrendSeries[]>(() => cfDays.value.length
+    ? [{ name: t('status.cf.bytes'), color: 'rgb(var(--v-theme-info))', values: cfDays.value.map(d => d.bytes ?? 0) }]
+    : [])
+
+  function shortClock (unixSeconds: number): string {
+    if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return ''
+    const d = new Date(unixSeconds * 1000)
+    const p = (n: number) => String(n).padStart(2, '0')
+    return `${p(d.getHours())}:${p(d.getMinutes())}`
+  }
 
   async function load (silent = false): Promise<void> {
     if (inFlight) return
@@ -421,3 +550,7 @@
     if (timer !== undefined) clearInterval(timer)
   })
 </script>
+
+<style scoped>
+  .wx-trend-legend { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+</style>

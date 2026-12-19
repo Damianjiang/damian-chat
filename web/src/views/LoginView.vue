@@ -669,7 +669,7 @@ import { setSiteName, siteName } from '@/lib/site'
   async function sendEmailCode () {
     if (!registerOpen.value || !emailValid.value || codeLeft.value > 0 || codeSending.value) return
     if (captchaRequired.value && !captchaInput.value.trim()) {
-      snackMsg.value = t('login.captcha.ph')
+      snackMsg.value = t('login.captcha.required')
       snack.value = true
       return
     }
@@ -710,7 +710,7 @@ import { setSiteName, siteName } from '@/lib/site'
   async function sendLoginEmailCode () {
     if (!smtpReady.value || !loginEmailValid.value || loginCodeLeft.value > 0 || loginCodeSending.value) return
     if (captchaRequired.value && !captchaInput.value.trim()) {
-      snackMsg.value = t('login.captcha.ph')
+      snackMsg.value = t('login.captcha.required')
       snack.value = true
       return
     }

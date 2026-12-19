@@ -2,10 +2,11 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import { getOnline, getOverview, refreshCloudflare, type AdminOverview, type CloudflareStats, type Online } from '../api'
+import { getOnline, getOverview, refreshCloudflare, type AdminOverview, type CloudflareStats, type MetricPoint, type Online } from '../api'
 import { formatTime } from '../format'
 import { showToast, toastError } from '../toast'
 import { t } from '../i18n'
+import TrendChart, { type TrendSeries } from '@/components/TrendChart.vue'
 
 const loading = ref(false)
 const booted = ref(false)
@@ -209,7 +210,33 @@ const serverRows = computed(() => {
 const cf = computed<CloudflareStats | null>(() => overview.value?.cloudflare ?? null)
 const cfConfigured = computed(() => !!cf.value?.configured)
 const cfDays = computed(() => cf.value?.days ?? [])
+const cfHours = computed(() => cf.value?.hours ?? [])
 const cfMax = computed(() => Math.max(1, ...cfDays.value.map(d => d.requests ?? 0)))
+
+const history = computed<MetricPoint[]>(() => overview.value?.history ?? [])
+const historyMinutes = computed(() => Math.max(1, Math.round(history.value.length * (overview.value?.historyIntervalSeconds ?? 6) / 60)))
+const historyLabels = computed(() => history.value.map(p => shortClock(p.ts)))
+const resourceSeries = computed<TrendSeries[]>(() => [
+  { name: t('overview.charts.cpu'), color: 'rgb(var(--v-theme-primary))', values: history.value.map(p => p.cpu ?? 0) },
+  { name: t('overview.charts.mem'), color: 'rgb(var(--v-theme-secondary))', values: history.value.map(p => p.mem ?? 0) },
+])
+const trafficSeries = computed<TrendSeries[]>(() => [
+  { name: t('overview.charts.down'), color: 'rgb(var(--v-theme-success))', values: history.value.map(p => p.rxBps ?? 0) },
+  { name: t('overview.charts.up'), color: 'rgb(var(--v-theme-info))', values: history.value.map(p => p.txBps ?? 0) },
+])
+const cfHourSeries = computed<TrendSeries[]>(() => cfHours.value.length
+  ? [{ name: t('overview.cf.requests'), color: 'rgb(var(--v-theme-primary))', values: cfHours.value.map(h => h.requests ?? 0) }]
+  : [])
+const cfBytesSeries = computed<TrendSeries[]>(() => cfDays.value.length
+  ? [{ name: t('overview.cf.bytes'), color: 'rgb(var(--v-theme-info))', values: cfDays.value.map(d => d.bytes ?? 0) }]
+  : [])
+
+function shortClock (unixSeconds: number): string {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return ''
+  const d = new Date(unixSeconds * 1000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}`
+}
 
 function cfBar (v: number | undefined): number {
   const n = Number(v ?? 0)
@@ -355,6 +382,61 @@ function pctRatio (n: number | undefined | null): number {
         <v-col cols="12" lg="6">
           <v-card variant="flat" class="h-100">
             <v-card-title class="d-flex flex-wrap align-center ga-2">
+              <v-icon icon="mdi-chart-line" size="19" />
+              <span class="text-subtitle-1 font-weight-medium">{{ t('overview.charts.resource') }}</span>
+              <v-spacer />
+              <span class="text-caption text-medium-emphasis">{{ t('overview.charts.recent', { n: historyMinutes }) }}</span>
+            </v-card-title>
+            <v-card-text>
+              <div class="d-flex flex-wrap ga-3 mb-2">
+                <span v-for="s in resourceSeries" :key="s.name" class="d-flex align-center ga-1 text-caption text-medium-emphasis">
+                  <span class="wx-trend-legend" :style="{ background: s.color }" />{{ s.name }}
+                </span>
+              </div>
+              <trend-chart
+                :series="history.length ? resourceSeries : []"
+                :labels="historyLabels"
+                :max="100"
+                :height="190"
+                :format="v => fmtPercent(v)"
+                :empty-text="t('overview.charts.empty')"
+              />
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="12" lg="6">
+          <v-card variant="flat" class="h-100">
+            <v-card-title class="d-flex flex-wrap align-center ga-2">
+              <v-icon icon="mdi-chart-areaspline" size="19" />
+              <span class="text-subtitle-1 font-weight-medium">{{ t('overview.charts.traffic') }}</span>
+              <v-spacer />
+              <span class="text-caption text-medium-emphasis">{{ t('overview.charts.recent', { n: historyMinutes }) }}</span>
+            </v-card-title>
+            <v-card-text>
+              <div class="d-flex flex-wrap ga-3 mb-2">
+                <span v-for="s in trafficSeries" :key="s.name" class="d-flex align-center ga-1 text-caption text-medium-emphasis">
+                  <span class="wx-trend-legend" :style="{ background: s.color }" />{{ s.name }}
+                </span>
+              </div>
+              <trend-chart
+                :series="history.length ? trafficSeries : []"
+                :labels="historyLabels"
+                :height="190"
+                :format="v => fmtRate(v)"
+                :empty-text="t('overview.charts.empty')"
+              />
+              <div class="text-caption text-medium-emphasis mt-2">
+                {{ t('overview.charts.totalTraffic', { down: fmtBytes(server.rxTotalBytes), up: fmtBytes(server.txTotalBytes) }) }}
+              </div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
+
+      <v-row dense class="mb-2">
+        <v-col cols="12" lg="6">
+          <v-card variant="flat" class="h-100">
+            <v-card-title class="d-flex flex-wrap align-center ga-2">
               <span class="text-subtitle-1 font-weight-medium">{{ t('overview.growth.title') }}</span>
               <v-spacer />
               <span class="text-caption text-medium-emphasis">{{ t('overview.growth.total', { days: users.growthDays, n: growthTotal }) }}</span>
@@ -463,7 +545,27 @@ function pctRatio (n: number | undefined | null): number {
                 </v-sheet>
               </v-col>
             </v-row>
-            <div class="text-caption text-medium-emphasis mb-1">{{ t('overview.cf.sevenDays') }}</div>
+            <template v-if="cfHourSeries.length">
+              <div class="text-caption text-medium-emphasis mb-1">{{ t('overview.cf.hours') }}</div>
+              <trend-chart
+                :series="cfHourSeries"
+                :labels="cfHours.map(h => shortClock(h.ts))"
+                :height="150"
+                :format="v => fmtNum(v)"
+                :empty-text="t('overview.cf.unavailable')"
+              />
+            </template>
+            <template v-if="cfBytesSeries.length">
+              <div class="text-caption text-medium-emphasis mb-1 mt-3">{{ t('overview.cf.bytes7d') }}</div>
+              <trend-chart
+                :series="cfBytesSeries"
+                :labels="cfDays.map(d => shortDate(d.date))"
+                :height="150"
+                :format="v => fmtBytes(v)"
+                :empty-text="t('overview.cf.unavailable')"
+              />
+            </template>
+            <div class="text-caption text-medium-emphasis mb-1 mt-3">{{ t('overview.cf.sevenDays') }}</div>
             <div v-if="cfDays.length" class="d-flex align-end ga-1" style="height: 120px">
               <div
                 v-for="d in cfDays"
@@ -565,3 +667,7 @@ function pctRatio (n: number | undefined | null): number {
     </template>
   </div>
 </template>
+
+<style scoped>
+  .wx-trend-legend { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+</style>

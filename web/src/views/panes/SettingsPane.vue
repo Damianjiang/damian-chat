@@ -716,7 +716,7 @@
 
   function changePassword () {
     if (pwdCaptchaRequired.value && !pwdCaptchaInput.value.trim()) {
-      toast(t('login.captcha.ph'))
+      toast(t('login.captcha.required'))
       return
     }
     if (pwdSliderRequired.value) {
@@ -1081,7 +1081,7 @@
   async function sendBindEmailCode () {
     if (!emailValid.value || emailCodeLeft.value > 0 || emailCodeSending.value) return
     if (settingsCaptchaRequired.value && !settingsCaptchaInput.value.trim()) {
-      toast(t('login.captcha.ph'))
+      toast(t('login.captcha.required'))
       return
     }
     emailCodeSending.value = true

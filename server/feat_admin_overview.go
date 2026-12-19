@@ -172,8 +172,10 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 			"rxTotalBytes": netSample.RxTotal,
 			"txTotalBytes": netSample.TxTotal,
 		},
-		"cloudflare":    a.cloudflareStats(false),
-		"recentAttacks": recent,
+		"cloudflare":             a.cloudflareStats(false),
+		"history":                metricsHistorySnapshot(120, adminMetricsAllow()),
+		"historyIntervalSeconds": 6,
+		"recentAttacks":          recent,
 	})
 }
 
@@ -207,15 +209,12 @@ func (a *App) honeyEventStats(loc *time.Location) (int, map[string]int) {
 	if a.Honey == nil {
 		return 0, daily
 	}
-	for _, p := range []string{a.Honey.eventsPath, a.Honey.eventsPath + ".1"} {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
-			if strings.TrimSpace(line) == "" {
-				continue
-			}
+	// 日志为异步落盘：读文件前先冲刷，避免总览统计少算刚产生的事件。
+	if a.Log != nil {
+		a.Log.Flush()
+	}
+	for _, p := range logArchivePaths(a.Honey.eventsPath) {
+		for _, line := range readLogLines(p) {
 			var rec honeyEventRec
 			if json.Unmarshal([]byte(line), &rec) != nil {
 				continue

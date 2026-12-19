@@ -27,16 +27,22 @@ func cachedDataUsage() (int64, int) {
 	return bytes, files
 }
 
-// startSysSampler 启动后台采样线程：维持 CPU 占用率与实时网络速率（第一次调用只建立基线）。
-func startSysSampler() {
+// startSysSampler 启动后台采样线程：维持 CPU 占用率与实时网络速率（第一次调用只建立基线），
+// 并按 6 秒间隔写入指标历史环形缓冲供趋势图表使用。
+func startSysSampler(app *App) {
 	go func() {
 		sysCPUPercent()
 		sysNetSnapshot()
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
+		ticks := 0
 		for range ticker.C {
 			sysCPUPercent()
 			sysNetSnapshot()
+			ticks++
+			if ticks%3 == 0 {
+				recordMetricsSample(app)
+			}
 		}
 	}()
 }
@@ -117,6 +123,24 @@ func (a *App) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if vis.ShowCF {
 		resp["cloudflare"] = a.cloudflareStats(false)
+	}
+	// 历史序列只放行后台允许展示的指标，与上面的瞬时值保持同一可见性口径。
+	allow := map[string]bool{}
+	if vis.ShowCPU {
+		allow["cpu"] = true
+	}
+	if vis.ShowMemory {
+		allow["mem"] = true
+	}
+	if vis.ShowNetwork {
+		allow["rxBps"], allow["txBps"], allow["rxTotal"], allow["txTotal"] = true, true, true, true
+	}
+	if vis.ShowRuntime {
+		allow["online"] = true
+	}
+	if len(allow) > 0 {
+		resp["history"] = metricsHistorySnapshot(120, allow)
+		resp["historyIntervalSeconds"] = 6
 	}
 	ok(w, resp)
 }

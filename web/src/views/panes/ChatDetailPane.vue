@@ -196,7 +196,7 @@
             :selected="multiMode && selectedIds.has(m.id)"
             :select-mode="multiMode"
             :sender-name="displayName(m.senderId)"
-            :show-time="needsTime(g.messages, mi)"
+            :show-time="g.showTimes[mi]"
             :pat-target-name="patTargetName(m)"
             @copied="onCopied"
             @delete="onDelete"
@@ -445,6 +445,14 @@
 
   const group = ref<Group | null>(null)
   const groupMembers = computed(() => group.value?.members ?? [])
+  // 渲染每条消息时都要查发言人昵称，预先建索引避免逐条 .find 造成 O(消息数 × 群成员数)。
+  const memberNameMap = computed<Record<string, string>>(() => {
+    const out: Record<string, string> = {}
+    for (const m of groupMembers.value) {
+      if (m.nickname) out[m.userId] = m.nickname
+    }
+    return out
+  })
 
   const canManageGroup = computed(() => {
     if (!isGroup.value || !session.value) return false
@@ -546,26 +554,27 @@
     }
   }
 
-  function needsTime (list: Message[], index: number): boolean {
-    if (index <= 0) return true
-    const prev = list[index - 1]
-    const cur = list[index]
-    if (!prev?.createdAt || !cur?.createdAt) return false
+  function needsTime (prev: Message | undefined, cur: Message): boolean {
+    if (!prev) return true
+    if (!prev.createdAt || !cur.createdAt) return false
     return (new Date(cur.createdAt).getTime() - new Date(prev.createdAt).getTime()) > 5 * 60 * 1000
   }
 
   const groupedByDate = computed(() => {
     const msgs = filteredMessages.value
 
-    const groups: { key: string, label: string, messages: Message[] }[] = []
-    let current: { key: string, label: string, messages: Message[] } | null = null
+    const groups: { key: string, label: string, messages: Message[], showTimes: boolean[] }[] = []
+    let current: { key: string, label: string, messages: Message[], showTimes: boolean[] } | null = null
     for (const m of msgs) {
       const label = timeLabel(m.createdAt)
 
       if (!current || label !== current.label) {
-        current = { key: label, label, messages: [] }
+        // key 带上首条消息 id，避免不同分组出现相同日期标签时 v-for key 冲突。
+        current = { key: `${label}|${m.id}`, label, messages: [], showTimes: [] }
         groups.push(current)
       }
+      // 时间分隔随分组一次性算好，避免模板每次重渲染都做上千次 Date 解析。
+      current.showTimes.push(needsTime(current.messages[current.messages.length - 1], m))
       current.messages.push(m)
     }
     return groups
@@ -613,7 +622,7 @@
 
   function displayName (id: string) {
     if (id === meId.value) return t('msg.pat.me')
-    return nameMap.value[id] ?? groupMembers.value.find(x => x.userId === id)?.nickname ?? (isGroup.value ? t('msg.pat.group') : t('msg.pat.other'))
+    return nameMap.value[id] ?? memberNameMap.value[id] ?? (isGroup.value ? t('msg.pat.group') : t('msg.pat.other'))
   }
 
   function avatarOf (id: string) {

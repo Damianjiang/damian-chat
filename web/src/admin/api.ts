@@ -131,9 +131,24 @@ export interface CloudflareStats {
   hours?: CloudflareHour[]
 }
 
+export interface MetricPoint {
+  ts: number
+  cpu?: number
+  mem?: number
+  rxBps?: number
+  txBps?: number
+  rxTotal?: number
+  txTotal?: number
+  heapMb?: number
+  goroutines?: number
+  online?: number
+}
+
 export interface AdminOverview {
   time: string
   uptimeSeconds: number
+  history?: MetricPoint[]
+  historyIntervalSeconds?: number
   users: {
     total: number
     banned: number
@@ -187,6 +202,15 @@ export interface AdminOverview {
   recentAttacks: RecentAttack[]
 }
 
+export interface SmtpProvider {
+  id: string
+  domains: string[]
+  host: string
+  port: number
+  ssl: boolean
+  forceFrom: boolean
+}
+
 export interface SecurityConfig {
   hasRegisterKey: boolean
   enableCaptcha: boolean
@@ -223,6 +247,7 @@ export interface SecurityConfig {
   statusShowRuntime: boolean
   statusShowCF: boolean
   file: string
+  smtpProviders: SmtpProvider[]
 }
 
 export interface Limits {

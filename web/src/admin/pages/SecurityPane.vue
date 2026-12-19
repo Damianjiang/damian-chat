@@ -3,7 +3,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 
 import { localizedOptions, t } from '../i18n'
-import { getSecurity, putSecurity, sendTestEmail, type SecurityConfig } from '../api'
+import { getSecurity, putSecurity, sendTestEmail, type SecurityConfig, type SmtpProvider } from '../api'
 import { showToast, toastError } from '../toast'
 
 const loading = ref(false)
@@ -11,7 +11,7 @@ const saving = ref(false)
 const booted = ref(false)
 const clearPass = ref(false)
 
-interface SecurityForm extends SecurityConfig {
+interface SecurityForm extends Omit<SecurityConfig, 'smtpProviders'> {
   smtpPass: string
   cfApiToken: string
 }
@@ -79,6 +79,40 @@ const fwBytesMb = ref(1)
 
 const registerModeItems = localizedOptions('security.registerMode', ['direct', 'email'])
 
+const providers = ref<SmtpProvider[]>([])
+const providerId = ref('auto')
+const providerItems = computed(() => [
+  { id: 'auto', label: t('security.provider.auto') },
+  ...providers.value.map(p => ({ id: p.id, label: t(`security.provider.${p.id}`) })),
+  { id: 'custom', label: t('security.provider.custom') },
+])
+
+function applyProvider (id: string): void {
+  providerId.value = id
+  if (id === 'auto') {
+    form.smtpHost = ''
+    form.smtpFrom = ''
+    return
+  }
+  if (id === 'custom') return
+  const p = providers.value.find(x => x.id === id)
+  if (!p) return
+  form.smtpHost = p.host
+  form.smtpPort = p.port
+  form.smtpSsl = p.ssl
+  if (p.forceFrom) form.smtpFrom = form.smtpUser.trim()
+}
+
+function detectProvider (cfg: SecurityConfig): void {
+  const host = (cfg.smtpHost || '').trim().toLowerCase()
+  if (!host) {
+    providerId.value = 'auto'
+    return
+  }
+  const hit = providers.value.find(p => p.host.toLowerCase() === host)
+  providerId.value = hit ? hit.id : 'custom'
+}
+
 const snapshot = ref('')
 
 function serialize (): string {
@@ -129,7 +163,8 @@ const testMailHint = computed(() => {
 })
 
 function syncForm (cfg: SecurityConfig): void {
-  Object.assign(form, cfg)
+  const { smtpProviders: _providers, ...fields } = cfg
+  Object.assign(form, fields)
 
   form.enableCaptcha = true
   form.enableSlider = true
@@ -154,7 +189,9 @@ async function load (): Promise<void> {
   try {
     const cfg = await getSecurity()
     saved.value = cfg
+    providers.value = cfg.smtpProviders ?? []
     syncForm(cfg)
+    detectProvider(cfg)
     booted.value = true
   } catch (err) {
     toastError(err)
@@ -214,7 +251,9 @@ async function save (): Promise<boolean> {
     }
     const updated = await putSecurity(payload)
     saved.value = updated
+    providers.value = updated.smtpProviders ?? providers.value
     syncForm(updated)
+    detectProvider(updated)
     showToast(t('security.toast.saved'))
     return true
   } catch (err) {
@@ -435,7 +474,7 @@ onMounted(() => { void load() })
       <v-card variant="flat" class="mb-4">
         <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.smtp') }}</v-card-title>
         <v-card-text>
-          <div class="text-body-2 text-medium-emphasis mb-3">{{ t('security.qqMailHint') }}</div>
+          <div class="text-body-2 text-medium-emphasis mb-3">{{ t('security.mailHint') }}</div>
           <v-alert
             v-if="booted && form.smtpUser && !form.hasPass && !dirty"
             class="mb-3"
@@ -450,7 +489,7 @@ onMounted(() => { void load() })
               <v-text-field
                 v-model="form.smtpUser"
                 :label="t('security.smtpUser')"
-                placeholder="example@qq.com"
+                placeholder="name@example.com"
                 autocomplete="off"
                 type="email"
               />
@@ -465,12 +504,58 @@ onMounted(() => { void load() })
               <v-checkbox v-model="clearPass" :label="t('security.clearPass')" hide-details />
             </v-col>
           </v-row>
+          <v-row dense class="mt-1">
+            <v-col cols="12" md="6">
+              <v-select
+                v-model="providerId"
+                :items="providerItems"
+                item-title="label"
+                item-value="id"
+                :label="t('security.providerLabel')"
+                :hint="providerId === 'auto' ? t('security.providerAutoHint') : t('security.providerHint')"
+                persistent-hint
+                @update:model-value="applyProvider"
+              />
+            </v-col>
+          </v-row>
+          <v-row dense class="mt-2">
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model="form.smtpHost"
+                :label="t('security.smtpHost')"
+                :hint="t('security.smtpHostHint')"
+                placeholder="smtp.example.com"
+                autocomplete="off"
+              />
+            </v-col>
+            <v-col cols="6" md="3">
+              <v-text-field
+                v-model.number="form.smtpPort"
+                type="number"
+                :label="t('security.smtpPort')"
+                min="1"
+                max="65535"
+              />
+            </v-col>
+            <v-col cols="6" md="3">
+              <v-switch v-model="form.smtpSsl" color="primary" :label="t('security.smtpSsl')" hide-details />
+            </v-col>
+            <v-col cols="12" md="6">
+              <v-text-field
+                v-model="form.smtpFrom"
+                :label="t('security.smtpFrom')"
+                :hint="t('security.smtpFromHint')"
+                autocomplete="off"
+                type="email"
+              />
+            </v-col>
+          </v-row>
           <v-row dense class="mt-1" align="center">
             <v-col cols="12" md="8">
               <v-text-field
                 v-model="testTo"
                 :label="t('security.testEmailTo')"
-                placeholder="example@qq.com"
+                placeholder="name@example.com"
                 type="email"
                 autocomplete="off"
                 hide-details
