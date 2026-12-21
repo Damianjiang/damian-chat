@@ -332,7 +332,7 @@
           showError(t('moments.img.tooBig', { name: file.name }))
           continue
         }
-        const meta = await uploadSmart(img, { kind: 'image' })
+        const meta = await uploadSmart(img, { kind: 'image', scope: 'moment' })
         const signed = await fileUrl(meta.id)
         postImages.value.push({ url: signed || `/api/files/${meta.id}`, id: meta.id })
       }

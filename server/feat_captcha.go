@@ -155,6 +155,9 @@ type sliderChallenge struct {
 	IssuedAt  time.Time
 	SlotX     int
 	SlotY     int
+	// 服务端签发时记录的时间锚点，用于校验拖动节奏是否真人（脚本常整段匀速伪造）
+	FirstMoveAt time.Time
+	SampleGaps  []int64
 }
 
 type sliderPassGrant struct {
@@ -173,15 +176,18 @@ const (
 	passRateWindow    = 10 * time.Minute
 	maxPassPerWindow  = 15
 	minHoldSeconds    = 1.2
-	minDragMillis     = 400
-	minSamples        = 5
+	minDragMillis     = 600
+	minSamples        = 8
 	maxSamples        = 800
-	minDragMs         = 200
+	minDragMs         = 500
 	maxDragMs         = 15000
-	maxStepPx         = 90
-	maxSpeedPxPerMs   = 4.0
-	maxBacktrackPx    = 60
-	minDistinctSteps  = 3
+	maxStepPx         = 48
+	maxSpeedPxPerMs   = 2.6
+	maxBacktrackPx    = 20
+	minDistinctSteps  = 6
+	minGapVariety     = 4   // 相邻样本时间间隔的种类数，脚本常固定 16ms 步进
+	minStutterCount   = 2   // 真人拖动会出现短暂停顿/微回退，脚本匀速少有
+	maxStutterGapMs   = 90
 	slotSize          = 40
 	slotTolerance     = 14
 	slotMinX          = 30
@@ -226,17 +232,17 @@ func NewSliderService(a *App) *SliderService {
 	}
 }
 
-func (s *SliderService) Issue(ip string) (key, image string) {
+func (s *SliderService) Issue(ip string) (key, image, piece string) {
 	s.mu.Lock()
 	s.cleanupLocked()
 
 	if s.isLockedOutLocked(ip) {
 		s.mu.Unlock()
-		return "", ""
+		return "", "", ""
 	}
 	if len(s.challenges) >= 20000 {
 		s.mu.Unlock()
-		return "", ""
+		return "", "", ""
 	}
 
 	now := time.Now().UTC()
@@ -248,7 +254,7 @@ func (s *SliderService) Issue(ip string) (key, image string) {
 		s.openTimes[ip] = q
 		s.mu.Unlock()
 		s.app.Log.Write("auth", map[string]any{"ts": Now(), "result": "slider-challenge-cap", "ip": ip})
-		return "", ""
+		return "", "", ""
 	}
 	q = append(q, now)
 	s.openTimes[ip] = q
@@ -265,8 +271,8 @@ func (s *SliderService) Issue(ip string) (key, image string) {
 	}
 	s.mu.Unlock()
 	// 光栅化/PNG 编码/Base64 在锁外做，避免高并发签发时被全局锁串行化。
-	image = s.buildBackground(slotX, slotY)
-	return key, image
+	image, piece = s.buildChallenge(slotX, slotY)
+	return key, image, piece
 }
 
 func (s *SliderService) Complete(key, ip string, dragX int, trajectory []SliderSample) (token, reason string) {
@@ -378,6 +384,8 @@ func (s *SliderService) trajectoryRejectReason(c *sliderChallenge, samples []Sli
 	backtrack := 0
 	last := samples[0]
 	distinct := map[int]struct{}{}
+	gapKinds := map[int64]struct{}{}
+	stutters := 0
 	for i := 1; i < len(samples); i++ {
 		cur := samples[i]
 		if cur.T < last.T {
@@ -397,6 +405,13 @@ func (s *SliderService) trajectoryRejectReason(c *sliderChallenge, samples []Sli
 		if dx < 0 {
 			backtrack -= dx
 		}
+		// 真人拖动有停顿：相邻样本间隔会明显拉长；脚本多为固定 16ms 步进
+		if dt > maxStutterGapMs {
+			stutters++
+		}
+		if dt > 0 {
+			gapKinds[dt/16] = struct{}{}
+		}
 		if i >= 2 && dt > 0 {
 			distinct[dx] = struct{}{}
 		}
@@ -405,9 +420,15 @@ func (s *SliderService) trajectoryRejectReason(c *sliderChallenge, samples []Sli
 	if backtrack > maxBacktrackPx {
 		return "backtrack"
 	}
-	// 恒速机器签名：样本足够多时步长应有多样性；等距匀速 = 脚本
+	// 恒速机器签名：步长与时间间隔都应有多样性；等距匀速 = 脚本
 	if len(samples) >= 8 && len(distinct) < minDistinctSteps && backtrack == 0 {
 		return "machine"
+	}
+	if len(gapKinds) < minGapVariety {
+		return "uniform-gaps"
+	}
+	if stutters < minStutterCount && backtrack == 0 {
+		return "no-human-pause"
 	}
 	return ""
 }
@@ -535,7 +556,7 @@ func (s *SliderService) cleanupLocked() {
 	}
 }
 
-func (s *SliderService) buildBackground(slotX, slotY int) string {
+func (s *SliderService) buildChallenge(slotX, slotY int) (image, piece string) {
 	var canvas *raster
 	if rgba := s.app.SliderBgs.PickRandomRGBA(); len(rgba) == 300*150*4 {
 		canvas = newRasterRGBA(300, 150, rgba)
@@ -543,9 +564,47 @@ func (s *SliderService) buildBackground(slotX, slotY int) string {
 	if canvas == nil {
 		canvas = proceduralGradient()
 	}
-	canvas.strokeRoundRect(float64(slotX), float64(slotY), slotSize, slotSize, 8, 4.0, 255, 0, 255, 0.95)
-	canvas.strokeRoundRect(float64(slotX)+3.5, float64(slotY)+3.5, slotSize-7, slotSize-7, 5, 2.0, 255, 255, 255, 0.9)
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(canvas.toPng())
+
+	// 拼块图取自真缺口区域的原始像素，真人靠图案拼合辨认；脚本只能通过图像匹配去找，无法靠独特色值定位。
+	pieceCanvas := newRaster(slotSize, slotSize)
+	for dy := 0; dy < slotSize; dy++ {
+		for dx := 0; dx < slotSize; dx++ {
+			src := ((slotY+dy)*300 + (slotX+dx)) * 4
+			dst := (dy*slotSize + dx) * 4
+			copy(pieceCanvas.px[dst:dst+4], canvas.px[src:src+4])
+		}
+	}
+	// 拼块加白色描边，与背景缺口的内白边呼应
+	pieceCanvas.strokeRoundRect(0, 0, slotSize, slotSize, 8, 2.0, 255, 255, 255, 0.9)
+
+	// 缺口形状用暗色凹陷 + 白色内描边，不引入任何图中不会自然出现的颜色。
+	// 同时画若干外观一致的假缺口（decoy），真人靠拼块图案拼合识别真缺口，脚本无法靠颜色/特征单点定位。
+	slots := [][2]int{{slotX, slotY}}
+	for attempt := 0; attempt < 24 && len(slots) < 3; attempt++ {
+		dx := randomIntRange(slotMinX, slotMaxX)
+		dy := randomIntRange(slotMinY, slotMaxY)
+		// 矩形不重叠即可：x 或 y 方向任一拉开一个块宽，避免视觉混淆
+		ok := true
+		for _, p := range slots {
+			if math.Abs(float64(dx-p[0])) < slotSize*1.4 && math.Abs(float64(dy-p[1])) < slotSize*1.4 {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			slots = append(slots, [2]int{dx, dy})
+		}
+	}
+	for _, p := range slots {
+		x, y := p[0], p[1]
+		canvas.fillRoundRect(float64(x), float64(y), slotSize, slotSize, 8, 12, 14, 20, 0.42)
+		canvas.strokeRoundRect(float64(x), float64(y), slotSize, slotSize, 8, 2.0, 245, 246, 248, 0.85)
+		canvas.strokeRoundRect(float64(x)+3, float64(y)+3, slotSize-6, slotSize-6, 5, 1.5, 90, 96, 104, 0.5)
+	}
+
+	image = "data:image/png;base64," + base64.StdEncoding.EncodeToString(canvas.toPng())
+	piece = "data:image/png;base64," + base64.StdEncoding.EncodeToString(pieceCanvas.toPng())
+	return image, piece
 }
 
 func proceduralGradient() *raster {
@@ -601,8 +660,8 @@ func (a *App) sliderInit(w http.ResponseWriter, r *http.Request) {
 	if a.captchaRateLimited(w, ip) {
 		return
 	}
-	key, image := a.Slider.Issue(ip)
-	if key == "" || image == "" {
+	key, image, piece := a.Slider.Issue(ip)
+	if key == "" || image == "" || piece == "" {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "slider-issue-denied", "ip": ip})
 		locked := a.Slider.IsLockedOut(ip)
 		msg := "挑战获取过于频繁，请稍后再试"
@@ -617,7 +676,7 @@ func (a *App) sliderInit(w http.ResponseWriter, r *http.Request) {
 	}
 	ok(w, map[string]any{
 		"ret":  map[string]any{"code": 200},
-		"data": map[string]any{"key": key, "image": image},
+		"data": map[string]any{"key": key, "image": image, "piece": piece},
 	})
 }
 

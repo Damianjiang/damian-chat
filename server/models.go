@@ -255,6 +255,9 @@ type FileMeta struct {
 	Kind        string
 	Hash        string
 	CreatedAt   Time
+	// Scope 区分文件用途：chat（聊天/资料/头像）/ moment（朋友圈图片）。
+	// 老数据为空，按 chat 处理，路径不变。
+	Scope string
 }
 
 type Favorite struct {

@@ -470,7 +470,8 @@ func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		source = io.MultiReader(bytes.NewReader(head), file)
 	}
 
-	id, dedup, saveErr := a.Files.SaveAsync(source, ext, me, safeName, kind)
+	scope := normalizeFileScope(r.FormValue("scope"))
+	id, dedup, saveErr := a.Files.SaveAsync(source, ext, me, safeName, kind, scope)
 	if saveErr != nil {
 		if qe := asQuotaError(saveErr); qe != nil {
 			fail(w, http.StatusRequestEntityTooLarge, qe.msg)
@@ -504,6 +505,7 @@ func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 				UploaderId:  me,
 				Kind:        kind,
 				CreatedAt:   Now(),
+				Scope:       normalizeFileScope(scope),
 			}
 			a.Store.Files[mine.Id] = mine
 			a.Store.Unlock()

@@ -77,9 +77,11 @@ export async function idbPutMessages (conversationId: string, msgs: Message[]): 
         for (const k of keysReq.result) {
           store.delete(k)
         }
-      }
-      for (const r of enc) {
-        store.put(r)
+        // put 必须排在 delete 之后：IDB 按请求入队顺序执行，
+        // 若 put 在前，onsuccess 里的 delete 会把刚写入的同 id 消息删掉，缓存整段丢失。
+        for (const r of enc) {
+          store.put(r)
+        }
       }
       t.oncomplete = () => resolve()
       t.onerror = () => reject(t.error)
@@ -106,6 +108,8 @@ export async function idbGetMessages (conversationId: string): Promise<Message[]
         out.push(JSON.parse(await decryptText(r.iv, r.data)) as Message)
       } catch {  }
     }
+    // getAll 按主键 id（随机串）排序，直接回填会让历史消息乱序；统一按时间升序
+    out.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
     return out
   } catch {
     return []

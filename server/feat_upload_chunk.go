@@ -20,6 +20,7 @@ type chunkSession struct {
 	FileName    string `json:"fileName"`
 	Ext         string `json:"ext"`
 	Kind        string `json:"kind"`
+	Scope       string `json:"scope"`
 	Size        int64  `json:"size"`
 	ChunkSize   int64  `json:"chunkSize"`
 	TotalChunks int    `json:"totalChunks"`
@@ -30,6 +31,7 @@ type chunkInitReq struct {
 	FileName  string `json:"fileName"`
 	Size      int64  `json:"size"`
 	Kind      string `json:"kind"`
+	Scope     string `json:"scope"`
 	ChunkSize int64  `json:"chunkSize"`
 }
 
@@ -308,6 +310,7 @@ func (a *App) handleChunkInit(w http.ResponseWriter, r *http.Request) {
 		FileName:    safeName,
 		Ext:         ext,
 		Kind:        kind,
+		Scope:       normalizeFileScope(req.Scope),
 		Size:        req.Size,
 		ChunkSize:   chunkSize,
 		TotalChunks: totalChunks,
@@ -352,6 +355,7 @@ func (a *App) handleChunkStatus(w http.ResponseWriter, r *http.Request) {
 		"size":        s.Size,
 		"name":        s.FileName,
 		"kind":        s.Kind,
+		"scope":       s.Scope,
 		"uploaded":    listChunkUploaded(dir, s.TotalChunks),
 	})
 }
@@ -510,7 +514,7 @@ func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	source := io.MultiReader(readers...)
 
-	id, dedup, saveErr := a.Files.SaveAsync(source, s.Ext, me, s.FileName, s.Kind)
+	id, dedup, saveErr := a.Files.SaveAsync(source, s.Ext, me, s.FileName, s.Kind, s.Scope)
 	if saveErr != nil {
 		if qe := asQuotaError(saveErr); qe != nil {
 			fail(w, http.StatusRequestEntityTooLarge, qe.msg)
@@ -549,6 +553,7 @@ func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 				UploaderId:  me,
 				Kind:        s.Kind,
 				CreatedAt:   Now(),
+				Scope:       normalizeFileScope(s.Scope),
 			}
 			a.Store.Files[mine.Id] = mine
 			a.Store.Unlock()

@@ -101,11 +101,7 @@ function watchRegistration (reg: ServiceWorkerRegistration) {
       if (installing.state !== 'installed') return
       if (!navigator.serviceWorker.controller) return
 
-      updateState.value.ignoredVersion = readIgnored()
-      void fetchServerVersion().then(v => {
-        updateState.value.latest = v || updateState.value.latest
-        updateState.value.available = true
-      })
+      void fetchServerVersion().then(v => { if (v) markAvailable(v) })
     })
   }
   reg.addEventListener('updatefound', onUpdateFound)

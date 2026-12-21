@@ -227,7 +227,10 @@ export const useConversationsStore = defineStore('conversations', {
         }
       } else if (!settlePending(list, message)) {
 
-        list.push(message)
+        // 按时间插入：断线重连补发的消息时间可能早于末尾，直接 push 会让历史位置错乱
+        let pos = list.length
+        while (pos > 0 && (list[pos - 1]!.createdAt ?? '') > (message.createdAt ?? '')) pos--
+        list.splice(pos, 0, message)
         // 内存上限：单会话最多 500 条（更早的按需加载）
         if (list.length > 500) {
           list.splice(0, list.length - 500)
@@ -291,6 +294,8 @@ export const useConversationsStore = defineStore('conversations', {
               const cur = this.messagesByConv[id] ?? []
               const seen = new Set(cur.map(m => m.id))
               const merged = [...fresh.filter(m => !seen.has(m.id)), ...cur].slice(-500)
+              // 实时消息可能晚于缓存到达但时间更早，合并后统一按时间升序，避免历史位置错乱
+              merged.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
               this.messagesByConv[id] = merged
               this.historyHasMore[id] = cached.length >= 500 || (this.historyHasMore[id] ?? false)
             }
@@ -341,6 +346,8 @@ export const useConversationsStore = defineStore('conversations', {
         if (merged.length > cap) {
           merged = merged.slice(-cap)
         }
+        // 缓存回填 + 服务端分页 + 实时消息三路合并后统一按时间升序，保证历史位置稳定
+        merged.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
         this.messagesByConv[id] = merged
         // 只有确实拉到底时才标记没有更多历史，避免覆盖已有状态
         this.historyHasMore[id] = page.length === 30 || (this.historyHasMore[id] ?? false)

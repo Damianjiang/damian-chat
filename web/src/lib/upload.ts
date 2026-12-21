@@ -19,6 +19,8 @@ export interface UploadResult {
 
 export interface UploadOptions {
   kind?: string
+  // 文件用途：chat（默认，聊天/资料/头像）/ moment（朋友圈图片），决定服务端落盘目录与清理策略
+  scope?: 'chat' | 'moment'
   fileName?: string
   onProgress?: (p: UploadProgress) => void
   signal?: AbortSignal
@@ -50,6 +52,7 @@ interface StatusResponse {
   size: number
   name: string
   kind?: string
+  scope?: string
   uploaded: number[]
 }
 
@@ -77,8 +80,8 @@ function resolveFileName (file: File | Blob, opts: UploadOptions): string {
   return opts.fileName ?? (file as File).name ?? 'file'
 }
 
-function cacheKey (fileName: string, size: number, lastModified: number): string {
-  return `wx_upload_${fileName}_${size}_${lastModified ?? 0}`
+function cacheKey (fileName: string, size: number, lastModified: number, scope?: string): string {
+  return `wx_upload_${scope ?? 'chat'}_${fileName}_${size}_${lastModified ?? 0}`
 }
 
 export function isChunkedUpload (file: File | Blob): boolean {
@@ -89,6 +92,7 @@ async function uploadSingle (file: File | Blob, opts: UploadOptions): Promise<Up
   const form = new FormData()
   form.append('file', file, resolveFileName(file, opts))
   if (opts.kind) form.append('kind', opts.kind)
+  if (opts.scope) form.append('scope', opts.scope)
   const res = await api.post('/files/upload', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: LONG_TIMEOUT,
@@ -110,7 +114,7 @@ async function uploadChunked (file: File | Blob, opts: UploadOptions): Promise<U
   const size = file.size
   const name = resolveFileName(file, opts)
   const lastModified = (file as File).lastModified ?? 0
-  const key = cacheKey(name, size, lastModified)
+  const key = cacheKey(name, size, lastModified, opts.scope)
 
   let uploadId = localStorage.getItem(key) ?? ''
   let chunkSize = 0
@@ -128,6 +132,7 @@ async function uploadChunked (file: File | Blob, opts: UploadOptions): Promise<U
       const st = res.data
       const valid = st && st.uploadId && Array.isArray(st.uploaded) && st.totalChunks > 0
         && (!st.size || st.size === size)
+        && (st.scope ?? 'chat') === (opts.scope ?? 'chat')
       if (valid) {
         uploadId = st.uploadId
         chunkSize = st.chunkSize
@@ -147,6 +152,7 @@ async function uploadChunked (file: File | Blob, opts: UploadOptions): Promise<U
       fileName: name,
       size,
       ...(opts.kind ? { kind: opts.kind } : {}),
+      ...(opts.scope ? { scope: opts.scope } : {}),
     }, { timeout: LONG_TIMEOUT, signal: opts.signal })
     const init = initRes.data
     uploadId = init.uploadId

@@ -15,6 +15,32 @@ import (
 
 const MinDownloadBytesPerSec int64 = 1 << 20
 
+const (
+	fileScopeChat   = "chat"
+	fileScopeMoment = "moment"
+)
+
+// normalizeFileScope 只接受 moment，其余一律归为 chat（老数据 Scope 为空即 chat）。
+func normalizeFileScope(scope string) string {
+	if strings.EqualFold(strings.TrimSpace(scope), fileScopeMoment) {
+		return fileScopeMoment
+	}
+	return fileScopeChat
+}
+
+// scopeDir 返回该用途的落盘目录。chat 保持根目录以兼容旧数据，moment 独立子目录。
+func (f *FileStore) scopeDir(scope string) string {
+	if normalizeFileScope(scope) == fileScopeMoment {
+		return filepath.Join(f.dir(), "moments")
+	}
+	return f.dir()
+}
+
+// hashKey 让去重索引按用途隔离，避免朋友圈图片与聊天文件因内容相同而互相复用路径。
+func hashKey(scope, hash string) string {
+	return normalizeFileScope(scope) + ":" + hash
+}
+
 type FileStorageConfig struct {
 	MaxFileBytes              int64
 	MaxUploadBytesPerSecond   int64
@@ -132,7 +158,7 @@ func NewFileStore(a *App) *FileStore {
 	a.Store.Lock()
 	for _, m := range a.Store.Files {
 		if m.Hash != "" {
-			f.hashIndex[m.Hash] = m
+			f.hashIndex[hashKey(m.Scope, m.Hash)] = m
 		}
 	}
 	f.recountQuotaLocked()
@@ -271,9 +297,11 @@ func (f *FileStore) TrackEntry(m *FileMeta) {
 	f.quotaTrackLocked(m.UploaderId, contentKey(m), m.Size)
 }
 
-func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, kind string) (string, bool, error) {
-	_ = os.MkdirAll(f.dir(), 0o700)
-	temp := filepath.Join(f.dir(), newID()+".tmp")
+func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, kind, scope string) (string, bool, error) {
+	scope = normalizeFileScope(scope)
+	dir := f.scopeDir(scope)
+	_ = os.MkdirAll(dir, 0o700)
+	temp := filepath.Join(dir, newID()+".tmp")
 
 	sha := sha256.New()
 	var size int64
@@ -306,7 +334,7 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 	sum := hex.EncodeToString(sha.Sum(nil))
 
 	f.app.Store.Lock()
-	if existing, ok := f.hashIndex[sum]; ok && existing != nil {
+	if existing, ok := f.hashIndex[hashKey(scope, sum)]; ok && existing != nil {
 		if _, alive := f.app.Store.Files[existing.Id]; alive && fileExists(existing.Path) {
 			f.app.Store.Unlock()
 			tryDelete(temp)
@@ -315,7 +343,7 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 	}
 
 	id := newID()
-	final := filepath.Join(f.dir(), id+ext)
+	final := filepath.Join(dir, id+ext)
 
 	userUsed := f.userBytes[uploaderId]
 	if f.totalBytes+size > f.Config.MaxTotalBytes || userUsed+size > f.Config.MaxUserBytes {
@@ -337,9 +365,10 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 		UploaderId:  uploaderId,
 		Kind:        kind,
 		CreatedAt:   Now(),
+		Scope:       scope,
 	}
 	f.app.Store.Files[id] = meta
-	f.hashIndex[sum] = meta
+	f.hashIndex[hashKey(scope, sum)] = meta
 	f.quotaTrackLocked(uploaderId, contentKey(meta), meta.Size)
 	f.app.Store.Unlock()
 
@@ -373,11 +402,15 @@ func (f *FileStore) CleanupExpired() int {
 		if m == nil || m.CreatedAt.After(cutoff) || refSet[m.Id] {
 			continue
 		}
+		// 朋友圈图片独立保留：不参与聊天文件的 KeepDays 清理，避免动态配图被按天清掉。
+		if normalizeFileScope(m.Scope) == fileScopeMoment {
+			continue
+		}
 		delete(f.app.Store.Files, m.Id)
 		if m.Hash != "" {
-			if h, ok := f.hashIndex[m.Hash]; ok && h == m {
-				delete(f.hashIndex, m.Hash)
-			}
+		if h, ok := f.hashIndex[hashKey(m.Scope, m.Hash)]; ok && h == m {
+			delete(f.hashIndex, hashKey(m.Scope, m.Hash))
+		}
 		}
 		f.onFileRemoved(m)
 		if m.Path != "" {
@@ -393,6 +426,7 @@ func (f *FileStore) CleanupExpired() int {
 	if entries, err := os.ReadDir(f.dir()); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
+				// moments/ 子目录整体跳过：朋友圈图片由独立生命周期管理，不参与聊天文件清理。
 				continue
 			}
 			name := e.Name()

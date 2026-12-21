@@ -165,6 +165,7 @@
     </v-dialog>
 
     <div ref="listRef" class="flex-grow-1 overflow-y-auto wx-scroll wx-msg-area" @scroll.passive="onMsgScroll">
+      <div ref="listInnerRef" class="wx-msg-inner">
 
       <v-btn
         v-if="hasMoreHistory"
@@ -227,6 +228,7 @@
         <v-icon icon="mdi-chevron-down" size="14" />
         <span>{{ t('chat.newMsgs', { n: newCount }) }}</span>
       </button>
+      </div>
     </div>
 
     <div v-if="quoteDraft && !isSystem" class="wx-quote-preview pa-2 d-flex align-center justify-space-between text-body-small text-medium-emphasis">
@@ -425,6 +427,7 @@
   const peerAvatar = computed(() => session.value?.avatar ?? '')
 
   const listRef = ref<HTMLElement | null>(null)
+  const listInnerRef = ref<HTMLElement | null>(null)
   const previewOpen = ref(false)
   const previewUrl = ref('')
   const previewAlt = ref('')
@@ -1227,14 +1230,16 @@
   const reduceMotion = typeof window !== 'undefined'
     && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-  let settleRaf = 0
+  let bottomObserver: ResizeObserver | null = null
+
+  function stopBottomFollow () {
+    if (bottomObserver) {
+      bottomObserver.disconnect()
+      bottomObserver = null
+    }
+  }
 
   function scrollBottom (smooth = true) {
-    // 主动滚到底 = 用户要停在最新位置，停掉进会话时的高度跟随，否则它的 rAF 会紧接着把 scrollTop 硬设一遍，和平滑滚动打架（表现为抖动）。
-    if (settleRaf) {
-      cancelAnimationFrame(settleRaf)
-      settleRaf = 0
-    }
     nextTick(() => {
       const el = listRef.value
       if (!el) return
@@ -1293,23 +1298,24 @@
     }
   }
 
-  function settleToBottom (duration = 2500) {
-    const start = Date.now()
-    let lastH = -1
-    const tick = () => {
-      settleRaf = 0
-      const el = listRef.value
-      if (!el || !atBottom.value) return
-      if (el.scrollHeight !== lastH) {
-        lastH = el.scrollHeight
-        el.scrollTop = el.scrollHeight
-      }
-      if (Date.now() - start < duration) settleRaf = requestAnimationFrame(tick)
-    }
-    if (settleRaf) cancelAnimationFrame(settleRaf)
+  function settleToBottom () {
+    stopBottomFollow()
     atBottom.value = true
     newCount.value = 0
-    tick()
+    nextTick(() => {
+      const el = listRef.value
+      if (!el) return
+      el.scrollTop = el.scrollHeight
+      const inner = listInnerRef.value
+      if (!inner || typeof ResizeObserver === 'undefined') return
+      // 只在内容高度真实变化时贴底，替代逐帧轮询：无强制布局开销，且用户上滑离开底部后 atBottom 变 false，回调自然跳过，不会把正在查看历史的视口拽回底部。
+      bottomObserver = new ResizeObserver(() => {
+        if (!atBottom.value) return
+        const box = listRef.value
+        if (box) box.scrollTop = box.scrollHeight
+      })
+      bottomObserver.observe(inner)
+    })
   }
 
   function onMediaLoad () {
@@ -1409,7 +1415,7 @@
     }
     if (seq === convSwitchSeq) {
 
-      settleToBottom(3000)
+      settleToBottom()
     }
   })
 
@@ -1437,7 +1443,7 @@
       initializing.value = false
     }
     // 首次挂载（从会话列表点进来，组件刚创建）同样要走「持续贴底」，否则只在渲染后滚一次，后续图片撑高就停在中间/顶部。
-    settleToBottom(3000)
+    settleToBottom()
   })
 
   let lastCatchUp = 0
@@ -1473,10 +1479,7 @@
       cancelAnimationFrame(scrollRaf)
       scrollRaf = 0
     }
-    if (settleRaf) {
-      cancelAnimationFrame(settleRaf)
-      settleRaf = 0
-    }
+    stopBottomFollow()
     listRef.value?.removeEventListener('load', onMediaLoad, true)
     document.removeEventListener('visibilitychange', onTabVisible)
     window.removeEventListener('focus', onWinFocus)

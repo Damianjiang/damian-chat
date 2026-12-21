@@ -11,14 +11,9 @@
       >
 
       <canvas
-        ref="maincanvas"
-        class="main-canvas"
-      />
-
-      <canvas
         ref="movecanvas"
         class="move-canvas"
-        :class="{goFirst:isOk, goKeep:isKeep}"
+        :class="{goFirst:isOk}"
       />
 
       <div
@@ -49,11 +44,6 @@
       ref="dragVerify"
       class="drag_verify"
       :style="dragVerifyStyle"
-      @mouseleave="dragFinish"
-      @mousemove="dragMoving"
-      @mouseup="dragFinish"
-      @touchend="dragFinish"
-      @touchmove="dragMoving"
     >
 
       <div
@@ -189,19 +179,10 @@
         type: String,
         default: () => t('slider.tip.fail'),
       },
-      diffWidth: {
-        type: Number,
-        default: 20,
-      },
-      // 服务端权威目标（高饱和色块）位置。传入时用它裁拼块，避免本地随机；
-      // 为 null 时退回本地随机（旧后端未部署时向后兼容）。
-      slotX: {
-        type: Number,
-        default: null,
-      },
-      slotY: {
-        type: Number,
-        default: null,
+      // 服务端裁好的拼块图（真缺口区域的原始像素）。前端不再扫描像素猜坐标。
+      pieceSrc: {
+        type: String,
+        default: '',
       },
     },
     data () {
@@ -209,9 +190,7 @@
         isMoving: false,
         x: 0,
         isOk: false,
-        isKeep: false,
         passed: false,
-        clipBarx: 0,
         showErrorTip: false,
         // 拖动轨迹样本 [{x, t}]，供外层上报服务端校验
         trajectory: [],
@@ -284,6 +263,14 @@
       },
     },
     mounted: function () {
+      // 拖动期间把 move/up 挂到 document：滑块只有 40px 高，鼠标一旦移出容器，
+      // 绑在容器上的 mousemove 就收不到，表现为「滑不动 / 滑到一半卡住」。
+      this.onDocMove = this.dragMoving.bind(this)
+      this.onDocEnd = this.dragFinish.bind(this)
+      document.addEventListener('mousemove', this.onDocMove)
+      document.addEventListener('mouseup', this.onDocEnd)
+      document.addEventListener('touchmove', this.onDocMove, { passive: false })
+      document.addEventListener('touchend', this.onDocEnd)
       // 防御：ref 未就绪（DOM 未挂载 / 早期渲染）时不能读 .style，否则抛
       // "Cannot read properties of null (reading 'style')" 崩掉整个登录页。
       const dragEl = this.$refs.dragVerify
@@ -291,6 +278,12 @@
       dragEl.style.setProperty('--textColor', this.textColor)
       dragEl.style.setProperty('--width', Math.floor(this.width / 2) + 'px')
       dragEl.style.setProperty('--pwidth', -Math.floor(this.width / 2) + 'px')
+    },
+    beforeUnmount: function () {
+      document.removeEventListener('mousemove', this.onDocMove)
+      document.removeEventListener('mouseup', this.onDocEnd)
+      document.removeEventListener('touchmove', this.onDocMove)
+      document.removeEventListener('touchend', this.onDocEnd)
     },
     methods: {
       draw: function (ctx, x, y, operation) {
@@ -316,59 +309,32 @@
       checkimgLoaded: function () {
         // 防御：img/canvas 尚未挂载完成时 ref 为 null，读 .width/.style 会崩
         const checkImg = this.$refs.checkImg
-        const maincanvas = this.$refs.maincanvas
         const movecanvas = this.$refs.movecanvas
-        if (!checkImg || !maincanvas || !movecanvas) {
+        if (!checkImg || !movecanvas) {
           return
         }
-        // 拼图缺口位置：
-        //  - 提供 slotX/slotY（= 前端 CV 定位的服务端「高饱和目标块」）→ 用它裁拼块，
-        //    与 /verify 的落点校验对齐（服务端据此拒绝落点不符的白拿 passToken）；
-        //  - 未提供（旧后端无目标块）→ 退回本地随机，保持可用。
-        const barWidth = this.barWidth
-        const imgHeight = checkImg.height
-        const imgWidth = checkImg.width
-        const halfWidth = Math.floor(this.width / 2)
-        const refreshHeigth = 25
-        const tipHeight = 20
-        let x
-        let y
-        if (this.slotX != null && this.slotY != null) {
-          x = Math.round(this.slotX)
-          y = Math.round(this.slotY)
-        } else {
-          x = halfWidth + Math.ceil(Math.random() * (halfWidth - barWidth - this.barRadius - 5))
-          y = refreshHeigth + Math.floor(
-            Math.random() * (imgHeight - barWidth - refreshHeigth - tipHeight),
-          )
+        // 拼块图由服务端从真缺口裁出并下发；前端不再扫描像素定位缺口，也不掌握真缺口坐标。
+        // 真人靠拼块图案与缺口对齐的视觉反馈判断落点，落点正确性交给服务端校验。
+        const L = this.barWidth + this.barRadius * 2 + 3
+        movecanvas.setAttribute('width', String(L))
+        movecanvas.setAttribute('height', String(L))
+        movecanvas.style.display = 'block'
+        const ctx = movecanvas.getContext('2d')
+        ctx.clearRect(0, 0, L, L)
+        if (this.pieceSrc) {
+          const piece = new Image()
+          piece.onload = () => {
+            ctx.clearRect(0, 0, L, L)
+            ctx.drawImage(piece, 0, 0, L, L)
+          }
+          piece.src = this.pieceSrc
         }
-        maincanvas.setAttribute('width', imgWidth)
-        maincanvas.setAttribute('height', imgHeight)
-        maincanvas.style.display = 'block'
-        const canvasCtx = maincanvas.getContext('2d')
-        this.draw(canvasCtx, x, y, 'fill')
-        this.clipBarx = x
-
-        const moveCanvas = movecanvas
-        moveCanvas.setAttribute('width', imgWidth)
-        moveCanvas.setAttribute('height', imgHeight)
-        moveCanvas.style.display = 'block'
-        const L = barWidth + this.barRadius * 2 + 3 // 实际宽度
-        const moveCtx = moveCanvas.getContext('2d')
-        moveCtx.clearRect(0, 0, imgWidth, imgHeight)
-        this.draw(moveCtx, x, y, 'clip')
-        moveCtx.drawImage(checkImg, 0, 0, imgWidth, imgHeight)
-        y = y - this.barRadius * 2 - 1
-        const ImageData = moveCtx.getImageData(x, y, L, L)
-        moveCanvas.setAttribute('width', L)
-        moveCanvas.setAttribute('height', imgHeight)
-        moveCtx.putImageData(ImageData, 0, y)
       },
       dragStart: function (e) {
         if (!this.isPassing) {
           this.isMoving = true
-          this.x
-            = (e.pageX || e.touches[0].pageX)
+          const point = e.touches && e.touches[0] ? e.touches[0] : e
+          this.x = point.pageX
           this.moveCount = 0
           this.dragMs = 0
           this.dragStartAt = Date.now()
@@ -381,7 +347,11 @@
       },
       dragMoving: function (e) {
         if (this.isMoving && !this.isPassing) {
-          const _x = (e.pageX || e.touches[0].pageX) - this.x
+          const point = e.touches && e.touches[0] ? e.touches[0] : e
+          // 触摸拖动时阻止页面滚动，否则手指滑的是页面而不是滑块
+          if (e.cancelable && e.touches) e.preventDefault()
+          const max = this.width - this.height
+          const _x = Math.min(max, Math.max(0, point.pageX - this.x))
           const handler = this.$refs.handler
           const progressBar = this.$refs.progressBar
           const movecanvas = this.$refs.movecanvas
@@ -400,27 +370,20 @@
       },
       dragFinish: function (e) {
         if (this.isMoving && !this.isPassing) {
-          const _x = (e.pageX || (e.changedTouches && e.changedTouches[0] && e.changedTouches[0].pageX) || 0) - this.x
+          const point = e.changedTouches && e.changedTouches[0]
+            ? e.changedTouches[0]
+            : (e.touches && e.touches[0] ? e.touches[0] : e)
+          const max = this.width - this.height
+          const _x = Math.min(max, Math.max(0, (point.pageX || 0) - this.x))
           this.dragMs = this.dragStartAt > 0 ? Date.now() - this.dragStartAt : 0
           // 收尾样本 + 真实落点（与缺口位置对齐与否由组件本地判定，服务端再按保密坐标复核）
           this.dropX = _x
           if (this.trajectory.length < 800) {
             this.trajectory.push({ x: _x, t: this.dragMs })
           }
-          if (Math.abs(_x - this.clipBarx) > this.diffWidth) {
-            this.isOk = true
-            const that = this
-            setTimeout(function () {
-              if (that.$refs.handler) that.$refs.handler.style.left = '0'
-              if (that.$refs.progressBar) that.$refs.progressBar.style.width = '0'
-              if (that.$refs.movecanvas) that.$refs.movecanvas.style.left = '0'
-              that.isOk = false
-            }, 500)
-            this.$emit('passfail')
-            this.showErrorTip = true
-          } else {
-            this.passVerify()
-          }
+          // 落点正确性由服务端用私有缺口坐标判定；前端不持有真坐标，避免脚本读出答案。
+          // 松手即上报，服务端拒绝时由外层 issue() 换图回滚。
+          this.passVerify()
           this.isMoving = false
         }
       },
@@ -440,14 +403,8 @@
           message.style['-webkit-text-fill-color'] = 'unset'
           message.style.animation = 'slidetounlock2 3s infinite'
         }
-        this.isKeep = true
         setTimeout(() => {
-          if (this.$refs.movecanvas) this.$refs.movecanvas.style.left = this.clipBarx + 'px'
-          setTimeout(() => {
-            this.isKeep = false
-            if (this.$refs.maincanvas) this.$refs.maincanvas.style.display = 'none'
-            if (this.$refs.movecanvas) this.$refs.movecanvas.style.display = 'none'
-          }, 200)
+          if (this.$refs.movecanvas) this.$refs.movecanvas.style.display = 'none'
         }, 100)
         this.$emit('passcallback')
       },
@@ -552,9 +509,6 @@
 .goFirst {
   left: 0px !important;
   transition: left 0.5s;
-}
-.goKeep {
-  transition: left 0.2s;
 }
 .goFirst2 {
   width: 0px !important;
