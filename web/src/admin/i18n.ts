@@ -13,6 +13,7 @@ import honeypot from './dict/honeypot'
 import logs from './dict/logs'
 import login from './dict/login'
 import admins from './dict/admins'
+import maintenance from './dict/maintenance'
 
 export type Locale = 'zh-Hans' | 'zh-Hant' | 'en'
 export type Dict = Record<string, string>
@@ -57,6 +58,7 @@ const PACKS: DictPack[] = [
   logs,
   login,
   admins,
+  maintenance,
 ]
 
 const dictionaries: Record<Locale, Dict> = {

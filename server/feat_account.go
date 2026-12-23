@@ -84,7 +84,7 @@ func publicProfile(u *User, isFriend bool) map[string]any {
 	}
 }
 
-func selfProfile(u *User) map[string]any {
+func selfProfile(u *User, sid string) map[string]any {
 	p := publicProfile(u, true)
 	p["wxIdCustom"] = u.WxIdCustom
 	p["wxIdChangedAt"] = u.WxIdChangedAt
@@ -93,7 +93,7 @@ func selfProfile(u *User) map[string]any {
 	p["createdAt"] = u.CreatedAt
 	p["privacy"] = privacySnapshot(u)
 	// 仅返回给本人的本地缓存加密密钥，用于刷新页面/重开浏览器后恢复 IndexedDB 缓存
-	p["cacheKey"] = u.CacheKey
+	p["cacheKey"] = deriveCacheKey(u.CacheKey, sid)
 	return p
 }
 
@@ -124,7 +124,7 @@ func (a *App) handleUserMe(w http.ResponseWriter, r *http.Request) {
 	// 兼容早期已登录但尚未下发缓存密钥的会话：首次取 /users/me 时补发并持久化
 	_ = a.ensureCacheKeyLocked(u)
 	// DTO 在锁内生成：解锁后再读 User 字段会与并发资料修改产生数据竞争。
-	prof := selfProfile(u)
+	prof := selfProfile(u, currentSid(r))
 	a.Store.Unlock()
 	ok(w, prof)
 }
@@ -143,7 +143,7 @@ func (a *App) handleUserById(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.Id == me {
-		prof := selfProfile(u)
+		prof := selfProfile(u, currentSid(r))
 		a.Store.Unlock()
 		ok(w, prof)
 		return
@@ -271,7 +271,7 @@ func (a *App) handleChangeWxId(w http.ResponseWriter, r *http.Request) {
 	u.WxIdCustom = true
 	u.WxIdChangedAt = Now()
 	u.WxIdPrompted = true
-	prof := selfProfile(u)
+	prof := selfProfile(u, currentSid(r))
 	a.Store.MarkDirty()
 	a.Store.Unlock()
 
@@ -292,7 +292,7 @@ func (a *App) handleAckWxIdPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.WxIdPrompted = true
-	prof := selfProfile(u)
+	prof := selfProfile(u, currentSid(r))
 	a.Store.MarkDirty()
 	a.Store.Unlock()
 	ok(w, prof)
@@ -391,7 +391,7 @@ func (a *App) handleBindEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.Email = email
-	prof := selfProfile(u)
+	prof := selfProfile(u, currentSid(r))
 	a.Store.MarkDirty()
 	a.Store.Unlock()
 
@@ -650,7 +650,7 @@ func (a *App) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	newShowOnline := privacyOn(u, "showOnline")
-	prof := selfProfile(u)
+	prof := selfProfile(u, currentSid(r))
 	a.Store.MarkDirty()
 	a.Store.Unlock()
 

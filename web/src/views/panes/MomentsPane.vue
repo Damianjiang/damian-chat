@@ -91,8 +91,8 @@
 
           <v-progress-circular v-if="uploading" indeterminate size="20" width="2" />
 
-          <div class="d-flex flex-wrap ga-1 flex-grow-1">
-            <div v-for="(img, i) in postImages" :key="i" class="position-relative">
+          <TransitionGroup name="img-pop" tag="div" class="d-flex flex-wrap ga-1 flex-grow-1">
+            <div v-for="(img, i) in postImages" :key="img.id ?? i" class="position-relative">
               <v-img
                 :alt="t('moments.img', { n: i + 1 })"
                 class="rounded-lg"
@@ -111,7 +111,8 @@
                 @click="postImages.splice(i, 1)"
               />
             </div>
-          </div>
+          </TransitionGroup>
+          <upload-progress :percent="uploadPercent" :active="uploading" />
         </div>
 
         <v-select
@@ -158,6 +159,7 @@
 </template>
 
 <script setup lang="ts">
+  import UploadProgress from '@/components/UploadProgress.vue'
   import type { Moment } from '@/types'
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
   import { useRouter } from 'vue-router'
@@ -169,6 +171,7 @@
   import { compressImage } from '@/lib/imgCompress'
   import { t } from '@/lib/i18n'
   import { uploadSmart } from '@/lib/upload'
+  import { capForKind, ensurePolicy, formatCap } from '@/lib/policy'
   import { useAuthStore } from '@/stores/auth'
   import { useMomentsStore } from '@/stores/moments'
 
@@ -201,6 +204,7 @@
   const deletingId = ref('')
   const notice = ref('')
   const uploading = ref(false)
+  const uploadPercent = ref(0)
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
   const noticeBar = computed({
@@ -324,22 +328,29 @@
   async function onFilePicked (e: Event) {
     const input = e.target as HTMLInputElement
     uploading.value = true
+    uploadPercent.value = 0
     try {
+      await ensurePolicy()
+      const cap = capForKind('image')
       for (const file of Array.from(input.files ?? [])) {
 
         const img = await compressImage(file)
-        if (img.size > 20 * 1024 * 1024) {
-          showError(t('moments.img.tooBig', { name: file.name }))
+        if (img.size > cap) {
+          showError(t('moments.img.overCap', { name: file.name, n: formatCap(cap) }))
           continue
         }
-        const meta = await uploadSmart(img, { kind: 'image', scope: 'moment' })
+        const meta = await uploadSmart(img, {
+          kind: 'image', scope: 'moment',
+          onProgress: p => { uploadPercent.value = p.percent },
+        })
         const signed = await fileUrl(meta.id)
         postImages.value.push({ url: signed || `/api/files/${meta.id}`, id: meta.id })
       }
-    } catch {
-      showError(t('moments.img.uploadFail'))
+    } catch (error: any) {
+      showError(error?.response?.data?.error ?? error?.message ?? t('moments.img.uploadFail'))
     } finally {
       uploading.value = false
+      uploadPercent.value = 0
       input.value = ''
     }
   }
@@ -360,3 +371,10 @@
     moments.load(false)
   })
 </script>
+
+<style scoped>
+.img-pop-enter-active { transition: opacity 0.26s ease, transform 0.26s ease; }
+.img-pop-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; position: absolute; }
+.img-pop-enter-from { opacity: 0; transform: scale(0.82) rotate(3deg); }
+.img-pop-leave-to { opacity: 0; transform: scale(0.82); }
+</style>

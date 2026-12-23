@@ -145,6 +145,7 @@
   import { markEmojiUsed } from '@/lib/emoji'
   import { compressImage } from '@/lib/imgCompress'
   import { t } from '@/lib/i18n'
+  import { features } from '@/lib/policy'
   import { MediaPermissionError, requestMicrophoneStream, translateMediaError } from '@/lib/permissions'
   import { uploadSmart } from '@/lib/upload'
   import { avatarColor } from '@/lib/utils'
@@ -201,16 +202,18 @@
 
   const MAX_TEXT = 2000
 
-  const MAX_UPLOAD = 1024 * 1024 * 1024
-
   const tools = computed(() => [
-    { icon: 'mdi-image-plus', label: t('input.img'), event: () => imageRef.value?.click() },
-    { icon: 'mdi-folder-multiple-plus', label: t('input.file'), event: () => fileRef.value?.click() },
-    { icon: 'mdi-microphone', label: t('input.voice'), event: startRecording },
+    ...(features.value.enableFileTransfer ? [
+      { icon: 'mdi-image-plus', label: t('input.img'), event: () => imageRef.value?.click() },
+      { icon: 'mdi-folder-multiple-plus', label: t('input.file'), event: () => fileRef.value?.click() },
+    ] : []),
+    ...(features.value.enableFileTransfer && features.value.enableVoice
+      ? [{ icon: 'mdi-microphone', label: t('input.voice'), event: startRecording }]
+      : []),
 
-    ...(props.isGroup ? [{ icon: 'mdi-poll', label: t('poll.create'), event: () => emit('poll') }] : []),
+    ...(props.isGroup && features.value.enableGroups ? [{ icon: 'mdi-poll', label: t('poll.create'), event: () => emit('poll') }] : []),
 
-    ...(props.isGroup ? [{ icon: 'mdi-format-list-numbered', label: t('solitaire.create'), event: () => emit('solitaire') }] : []),
+    ...(props.isGroup && features.value.enableGroups ? [{ icon: 'mdi-format-list-numbered', label: t('solitaire.create'), event: () => emit('solitaire') }] : []),
   ])
 
   const recording = ref(false)
@@ -439,14 +442,6 @@
     try {
       if (isSafeImage) upload = await compressImage(file)
     } catch {  }
-    // 大小预检（与后端 1GB 上限对齐），超限直接提示，不上传白耗流量
-    if (upload.size > MAX_UPLOAD) {
-      const capLabel = MAX_UPLOAD >= 1024 * 1024 * 1024
-        ? `${Math.floor(MAX_UPLOAD / 1024 / 1024 / 1024)}GB`
-        : `${Math.floor(MAX_UPLOAD / 1024 / 1024)}MB`
-      showError(t('input.file.tooBig', { n: capLabel }))
-      return false
-    }
     try {
       const meta = await uploadSmart(upload, {
         kind,
@@ -459,7 +454,7 @@
       }
       return true
     } catch (error: any) {
-      uploadError.value = error?.response?.data?.error ?? t('input.upload.fail')
+      uploadError.value = error?.response?.data?.error ?? error?.message ?? t('input.upload.fail')
       setTimeout(() => {
         uploadError.value = ''
       }, 2500)

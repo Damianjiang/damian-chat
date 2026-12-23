@@ -57,10 +57,13 @@ type DataStore struct {
 
 	RefreshTokens map[string]*RefreshToken
 	Connections   map[string]*ConnectionState
-	GroupLimits   *GroupConfig
+	GroupLimits      *GroupConfig
+	MaxLoginSessions int
 	connByUser    map[string]map[string]struct{}
 
 	msgIndex   map[string][]*Message
+	msgUpsert  map[string]*Message
+	msgRemove  map[string]bool
 	msgById    map[string]*Message
 	fileRefs   map[string]map[string]bool
 	loginIndex map[string]string
@@ -76,7 +79,8 @@ type DataStore struct {
 	db         *sql.DB
 	dbPath     string
 	legacyPath string
-	savedRows  *dbSnapshot
+	savedRows    *dbSnapshot
+	payloadCache map[string]*dbPayloadCache
 	loadFailed bool
 	dirtyTimer *time.Timer
 	dirtyMu    sync.Mutex
@@ -219,7 +223,14 @@ func isHashedRefresh(token string) bool {
 	return true
 }
 
-func (s *DataStore) BindSession(userId, sid, refreshToken, ua, ip string) {
+func (s *DataStore) maxSessions() int {
+	if s.MaxLoginSessions <= 0 {
+		return 5
+	}
+	return s.MaxLoginSessions
+}
+
+func (s *DataStore) BindSession(userId, sid, refreshToken, ua, ip string) []string {
 	tokenHash := HashRefreshToken(refreshToken)
 	list := s.LoginSessions[userId]
 	if list == nil {
@@ -233,10 +244,11 @@ func (s *DataStore) BindSession(userId, sid, refreshToken, ua, ip string) {
 			break
 		}
 	}
+	var kicked []string
 	if sess == nil {
 		sess = &LoginSession{Id: sid, RefreshToken: tokenHash, Device: ua, LastIp: ip, CreatedAt: Now(), LastSeen: Now()}
 		list = append(list, sess)
-		if len(list) > 20 {
+		for len(list) > s.maxSessions() {
 			oldest := list[0]
 			for _, x := range list[1:] {
 				if x.LastSeen.Before(oldest.LastSeen.Time) {
@@ -245,6 +257,7 @@ func (s *DataStore) BindSession(userId, sid, refreshToken, ua, ip string) {
 			}
 			delete(s.loginIndex, oldest.RefreshToken)
 			delete(s.RefreshTokens, oldest.RefreshToken)
+			kicked = append(kicked, oldest.Id)
 			nl := make([]*LoginSession, 0, len(list)-1)
 			for _, x := range list {
 				if x != oldest {
@@ -266,6 +279,7 @@ func (s *DataStore) BindSession(userId, sid, refreshToken, ua, ip string) {
 	sess.RefreshExpiresAt = Time{Time: Now().Add(refreshTokenTTL)}
 	s.loginIndex[tokenHash] = sid
 	s.MarkDirty()
+	return kicked
 }
 
 func (s *DataStore) FindSessionIdByToken(refreshToken string) string {
@@ -908,6 +922,7 @@ func (s *DataStore) ClearConversationMessagesLocked(conversationId string) {
 	if convMsgs := s.msgIndex[conversationId]; convMsgs != nil {
 		for _, m := range convMsgs {
 			delete(s.msgById, m.Id)
+			s.markMsgRemoveLocked(m.Id)
 		}
 	}
 	kept := s.Messages[:0]
@@ -1057,18 +1072,43 @@ func (s *DataStore) RebuildFileRefsForConversationLocked(convId string) {
 }
 
 func (s *DataStore) PruneOldMessages(retention time.Duration) int {
-	cutoff := time.Now().UTC().Add(-retention)
+	return s.PruneByPolicy(int(retention / (24 * time.Hour)), 0)
+}
+
+func (s *DataStore) PruneByPolicy(retentionDays, maxPerConv int) int {
+	cutoff := time.Time{}
+	if retentionDays > 0 {
+		cutoff = time.Now().UTC().AddDate(0, 0, -retentionDays)
+	}
 	s.mu.Lock()
 	keep := make([]*Message, 0, len(s.Messages))
-	for _, m := range s.Messages {
-		if m.ConversationId == systemNoticeConvID || !m.CreatedAt.Before(cutoff) || m.CreatedAt.IsZero() {
-			keep = append(keep, m)
+	drop := make(map[string]bool, 0)
+	perConv := map[string]int{}
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m == nil {
+			continue
 		}
+		system := m.ConversationId == systemNoticeConvID
+		expired := !cutoff.IsZero() && !m.CreatedAt.IsZero() && m.CreatedAt.Before(cutoff)
+		overLimit := !system && maxPerConv > 0 && perConv[m.ConversationId] >= maxPerConv
+		if !system && (expired || overLimit) {
+			if m.Id != "" {
+				drop[m.Id] = true
+			}
+			continue
+		}
+		if !system && maxPerConv > 0 {
+			perConv[m.ConversationId]++
+		}
+		keep = append(keep, m)
 	}
-	removed := len(s.Messages) - len(keep)
-	if removed == 0 {
+	if len(drop) == 0 {
 		s.mu.Unlock()
 		return 0
+	}
+	for i, j := 0, len(keep)-1; i < j; i, j = i+1, j-1 {
+		keep[i], keep[j] = keep[j], keep[i]
 	}
 	s.Messages = keep
 	s.msgIndex = map[string][]*Message{}
@@ -1077,9 +1117,12 @@ func (s *DataStore) PruneOldMessages(retention time.Duration) int {
 	for _, m := range keep {
 		s.MsgIndexAdd(m)
 	}
+	for id := range drop {
+		s.markMsgRemoveLocked(id)
+	}
 	s.mu.Unlock()
 	s.SaveNow()
-	return removed
+	return len(drop)
 }
 
 func (s *DataStore) MessagesOf(conversationId string) []*Message {

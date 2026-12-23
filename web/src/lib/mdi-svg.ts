@@ -114,6 +114,7 @@ import {
   mdiContentSaveOutline, mdiEyeOffOutline, mdiLanDisconnect, mdiLoginVariant, mdiPencilOutline, mdiServerOutline,
   mdiShieldAccountOutline, mdiShieldAlertOutline, mdiShieldKeyOutline, mdiTimerOffOutline, mdiTimerSyncOutline,
   mdiHammerWrench, mdiMonitorDashboard, mdiOpenInNew, mdiUnfoldLessHorizontal, mdiWeatherSunny,
+  mdiLoading, mdiDatabaseCogOutline,
 } from '@mdi/js'
 
 export const mdiIconPaths: Record<string, string> = {
@@ -340,6 +341,8 @@ export const mdiIconPaths: Record<string, string> = {
   'mdi-weather-windy': mdiWeatherWindy,
   'mdi-web': mdiWeb,
   'mdi-white-balance-sunny': mdiWhiteBalanceSunny,
+  'mdi-loading': mdiLoading,
+  'mdi-database-cog-outline': mdiDatabaseCogOutline,
 }
 
 export function getMdiPath (name: string): string {

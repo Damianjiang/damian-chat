@@ -132,6 +132,7 @@ func (a *App) postSystemMessage(convId, text string) {
 	}
 	a.Store.Messages = append(a.Store.Messages, msg)
 	a.Store.MsgIndexAdd(msg)
+	a.Store.markMsgUpsertLocked(msg)
 	a.Store.OnNewMessage(msg)
 	if conv, ok := a.Store.Conversations[convId]; ok {
 		conv.LastAt = &msg.CreatedAt

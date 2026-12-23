@@ -54,6 +54,7 @@ const pack: DictPack = {
     'admins.perm.honeypot': '蜜罐',
     'admins.perm.logs': '日志查看',
     'admins.perm.admins': '管理员账号',
+    'admins.perm.maintenance': '空间与清理',
     'admins.perm.overview.desc': '查看统计与服务器状态',
     'admins.perm.users.desc': '搜索、创建、封禁、重置、删除用户',
     'admins.perm.security.desc': '修改验证码、限流与防火墙策略',
@@ -63,6 +64,7 @@ const pack: DictPack = {
     'admins.perm.notices.desc': '发布与管理系统通知',
     'admins.perm.honeypot.desc': '配置蜜罐并查看事件',
     'admins.perm.logs.desc': '查看请求、认证、举报、防火墙日志',
+    'admins.perm.maintenance.desc': '查看空间占用、清理日志与缓存',
   },
   'zh-Hant': {
     'admins.title': '管理員帳號',
@@ -117,6 +119,7 @@ const pack: DictPack = {
     'admins.perm.honeypot': '蜜罐',
     'admins.perm.logs': '日誌檢視',
     'admins.perm.admins': '管理員帳號',
+    'admins.perm.maintenance': '空間與清理',
     'admins.perm.overview.desc': '檢視統計與伺服器狀態',
     'admins.perm.users.desc': '搜尋、建立、封鎖、重設、刪除使用者',
     'admins.perm.security.desc': '修改驗證碼、限流與防火牆策略',
@@ -126,6 +129,7 @@ const pack: DictPack = {
     'admins.perm.notices.desc': '發佈與管理系統通知',
     'admins.perm.honeypot.desc': '設定蜜罐並檢視事件',
     'admins.perm.logs.desc': '檢視請求、認證、檢舉、防火牆日誌',
+    'admins.perm.maintenance.desc': '檢視空間佔用、清理日誌與快取',
   },
   en: {
     'admins.title': 'Admin Accounts',
@@ -180,6 +184,7 @@ const pack: DictPack = {
     'admins.perm.honeypot': 'Honeypot',
     'admins.perm.logs': 'Logs',
     'admins.perm.admins': 'Admin accounts',
+    'admins.perm.maintenance': 'Storage & cleanup',
     'admins.perm.overview.desc': 'View stats and server status',
     'admins.perm.users.desc': 'Search, create, ban, reset and delete users',
     'admins.perm.security.desc': 'Edit captcha, rate limits and firewall',
@@ -189,6 +194,7 @@ const pack: DictPack = {
     'admins.perm.notices.desc': 'Publish and manage system notices',
     'admins.perm.honeypot.desc': 'Configure honeypot and view events',
     'admins.perm.logs.desc': 'View request, auth, report and firewall logs',
+    'admins.perm.maintenance.desc': 'View disk usage, clean logs and caches',
   },
 }
 

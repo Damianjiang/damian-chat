@@ -48,6 +48,7 @@ func main() {
 	_ = jwtSecretKey()
 
 	app.Store = NewDataStore()
+	app.Store.MaxLoginSessions = app.Sec.MaxDevicesPerUser
 	app.Guard = NewLoginGuard()
 	app.ActionRL = NewActionRateLimiter()
 	app.FloodRL = NewMessageFloodLimiter()
@@ -133,6 +134,7 @@ func main() {
 	h = mwUserInvalidation(app, h)
 	h = mwApiRateLimit(app, h)
 	h = mwStatusRateLimit(app, h)
+	h = mwFeatureGuard(app, h)
 	h = app.authMiddleware(h)
 	h = mwAuthRateLimit(app, h)
 	h = mwReplayProtect(app, h)
@@ -199,6 +201,7 @@ func main() {
 		case <-stopCh:
 		}
 		requestStop()
+		app.Store.SaveNow()
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		if err := srv.Shutdown(ctx); err != nil {
 			_ = srv.Close()
@@ -214,7 +217,7 @@ func main() {
 		}
 		app.Store.Close()
 		if app.Log != nil {
-			app.Log.Flush()
+			app.Log.FlushWithin(3 * time.Second)
 		}
 	}()
 
@@ -405,7 +408,7 @@ func recoverMW(app *App, next http.Handler) http.Handler {
 					"ts":     Now(),
 					"path":   r.URL.Path,
 					"method": r.Method,
-					"error":  fmt.Sprint(rec),
+					"error":  safeLogText(fmt.Sprint(rec), 512),
 				})
 				func() {
 					defer func() { _ = recover() }()
@@ -622,7 +625,16 @@ func backgroundMaintenance(app *App) {
 	for {
 		func() {
 			defer func() { _ = recover() }()
-			app.Store.PruneOldMessages(7 * 24 * time.Hour)
+			enabled, days, maxPerConv := app.Sec.CleanupPolicy()
+			if enabled {
+				if n := app.Store.PruneByPolicy(days, maxPerConv); n > 0 {
+					app.Log.Write("auth", map[string]any{
+						"ts":     Now(),
+						"result": "auto-cleanup",
+						"removedMessages": n,
+					})
+				}
+			}
 			app.Store.PruneTransient()
 			app.EmailCodes.Prune()
 			app.Slider.Prune()

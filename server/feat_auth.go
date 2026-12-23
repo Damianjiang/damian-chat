@@ -105,22 +105,43 @@ func (a *App) ensureCacheKeyLocked(u *User) string {
 
 func (a *App) issueSessionTokens(userID, ip, ua string) (access, refresh, sid, cacheKey string) {
 	a.Store.Lock()
-	defer a.Store.Unlock()
 	// 在锁内按 ID 重新取用户指针，避免调用方传入跨锁指针造成并发读写竞争。
 	u := a.Store.Users[userID]
 	if u == nil {
+		a.Store.Unlock()
 		return "", "", "", ""
 	}
 	sid = newGUID()
 	access, refresh = CreateTokens(u, sid)
-	a.Store.BindSession(u.Id, sid, refresh, ua, ip)
+	kicked := a.Store.BindSession(u.Id, sid, refresh, ua, ip)
 	a.Store.RefreshTokens[HashRefreshToken(refresh)] = &RefreshToken{
 		Value:     HashRefreshToken(refresh),
 		UserId:    u.Id,
 		ExpiresAt: Time{Time: Now().Add(refreshTokenTTL)},
 	}
-	cacheKey = a.ensureCacheKeyLocked(u)
+	cacheKey = deriveCacheKey(a.ensureCacheKeyLocked(u), sid)
+	a.Store.Unlock()
+	a.forceLogoutSessions(u.Id, kicked)
 	return
+}
+
+func (a *App) forceLogoutSessions(userID string, sids []string) {
+	if len(sids) == 0 {
+		return
+	}
+	for _, sid := range sids {
+		a.Store.RLock()
+		var conns []string
+		for cid, c := range a.Store.Connections {
+			if c.UserId == userID && c.Sid == sid {
+				conns = append(conns, cid)
+			}
+		}
+		a.Store.RUnlock()
+		if len(conns) > 0 {
+			a.Hub.AbortConnections(conns, "ForceLogout", sid)
+		}
+	}
 }
 
 // publicUserByID 在读锁内生成用户视图快照，供解锁后响应使用。
@@ -233,13 +254,16 @@ func (a *App) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	if registerMode == "email" {
 		registerOpen = smtpReady
 	}
+	if !a.Sec.Features().EnableRegistration {
+		registerOpen = false
+	}
 	cfgMode := a.Sec.ChallengeMode
 	if !isValidChallengeMode(cfgMode) {
 		cfgMode = ChallengeModeBoth
 	}
 	challenge := a.challengeModeFor(r)
 	humanOn := challenge != challengeNone
-	ok(w, map[string]any{
+	resp := map[string]any{
 		"slider":        humanOn && cfgMode != ChallengeModeCaptcha,
 		"captcha":       humanOn && cfgMode != ChallengeModeSlider,
 		"challenge":     challenge,
@@ -249,7 +273,11 @@ func (a *App) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		"smtpReady":     smtpReady,
 		"siteName":      normalizeSiteName(a.Sec.SiteName),
 		"statusEnabled": a.Sec.StatusVisibility().Public,
-	})
+	}
+	for k, v := range a.featuresBody() {
+		resp[k] = v
+	}
+	ok(w, resp)
 }
 
 func (a *App) handleEmailCode(w http.ResponseWriter, r *http.Request) {
@@ -719,7 +747,8 @@ func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		presented = ""
 	}
 
-	var refresh, sid, cacheKey, access string
+	var refresh, sid, cacheKey, access, kickedUser string
+	var kicked []string
 	errMsg := ""
 
 	a.Store.Lock()
@@ -755,11 +784,13 @@ func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
 				UserId:    u.Id,
 				ExpiresAt: Time{Time: now.Add(refreshTokenTTL)},
 			}
-			a.Store.BindSession(u.Id, sid, refresh, ua, ip)
-			cacheKey = a.ensureCacheKeyLocked(u)
+			kicked = a.Store.BindSession(u.Id, sid, refresh, ua, ip)
+			kickedUser = u.Id
+			cacheKey = deriveCacheKey(a.ensureCacheKeyLocked(u), sid)
 		}
 	}
 	a.Store.Unlock()
+	a.forceLogoutSessions(kickedUser, kicked)
 
 	if errMsg != "" {
 		clearRefreshCookie(w, r)

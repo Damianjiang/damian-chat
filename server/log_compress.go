@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -91,18 +93,85 @@ func readLogLines(path string) []string {
 	return out
 }
 
-// logArchivePaths 返回某日志的读取顺序（旧归档 → 新归档 → 活跃文件）。
-// 同时兼容旧版本遗留的明文 .1 归档，升级后无需迁移数据。
-func logArchivePaths(path string) []string {
-	return []string{path + ".1.gz", path + ".1", path}
+func tailLogLines(path string, need int) []string {
+	if need <= 0 {
+		return nil
+	}
+	if strings.HasSuffix(strings.ToLower(path), ".gz") {
+		lines := readLogLines(path)
+		if len(lines) > need {
+			return lines[len(lines)-need:]
+		}
+		return lines
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	const block = 32 << 10
+	var buf []byte
+	off := st.Size()
+	for off > 0 {
+		sz := int64(block)
+		if off < sz {
+			sz = off
+		}
+		off -= sz
+		chunk := make([]byte, sz)
+		n, rerr := f.ReadAt(chunk, off)
+		if rerr != nil && rerr != io.EOF {
+			return nil
+		}
+		buf = append(chunk[:n], buf...)
+		if bytes.Count(buf, []byte{'\n'}) > need {
+			break
+		}
+	}
+	lines := strings.Split(strings.TrimRight(string(buf), "\n"), "\n")
+	if off > 0 && len(lines) > 0 {
+		lines = lines[1:]
+	}
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			out = append(out, line)
+		}
+	}
+	if len(out) > need {
+		out = out[len(out)-need:]
+	}
+	return out
 }
 
-// logArchiveNames 判断文件名是否属于可清理的日志/归档文件。
+// logArchivePaths 返回某日志的读取顺序（旧归档 → 新归档 → 活跃文件）。
+// 同时兼容旧版本遗留的明文 .1 归档，升级后无需迁移数据。
+const logMaxShards = 8
+
+func logArchivePaths(path string) []string {
+	out := make([]string, 0, logMaxShards+2)
+	for i := logMaxShards; i >= 1; i-- {
+		out = append(out, path+"."+strconv.Itoa(i)+".gz")
+	}
+	out = append(out, path+".1", path)
+	return out
+}
+
 func logArchiveNames(name string) bool {
 	n := strings.ToLower(name)
-	for _, suf := range []string{".jsonl", ".log", ".jsonl.1", ".log.1", ".jsonl.1.gz", ".log.1.gz"} {
-		if strings.HasSuffix(n, suf) {
+	for _, ext := range []string{".jsonl", ".log"} {
+		if strings.HasSuffix(n, ext) {
 			return true
+		}
+		for i := 1; i <= logMaxShards; i++ {
+			suf := ext + "." + strconv.Itoa(i)
+			if strings.HasSuffix(n, suf) || strings.HasSuffix(n, suf+".gz") {
+				return true
+			}
 		}
 	}
 	return false

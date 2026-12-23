@@ -33,7 +33,7 @@ func mwSecurityHeaders(next http.Handler, enableHsts bool) http.Handler {
 		}
 		setIfEmpty("X-Content-Type-Options", "nosniff")
 		setIfEmpty("X-Frame-Options", "SAMEORIGIN")
-		setIfEmpty("Referrer-Policy", "strict-origin-when-cross-origin")
+		setIfEmpty("Referrer-Policy", "no-referrer")
 		setIfEmpty("Permissions-Policy",
 			"accelerometer=(), autoplay=(self), camera=(self), clipboard-read=(self), clipboard-write=(self), "+
 				"display-capture=(self), encrypted-media=(self), fullscreen=(self), geolocation=(self), gyroscope=(), "+

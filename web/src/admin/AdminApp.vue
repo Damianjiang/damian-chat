@@ -28,6 +28,7 @@ const paneLoaders: Record<string, () => Promise<{ default: Component }>> = {
   honeypot: () => import('./pages/HoneypotPane.vue'),
   assets: () => import('./pages/AssetsPane.vue'),
   logs: () => import('./pages/LogsPane.vue'),
+  maintenance: () => import('./pages/MaintenancePane.vue'),
   admins: () => import('./pages/AdminsPane.vue'),
 }
 
@@ -41,6 +42,7 @@ const menus: MenuItem[] = [
   { key: 'honeypot', titleKey: 'shell.nav.honeypot', icon: 'mdi-bug-outline', sectionKey: 'shell.navSection.manage' },
   { key: 'assets', titleKey: 'shell.nav.assets', icon: 'mdi-image-multiple-outline', sectionKey: 'shell.navSection.assets' },
   { key: 'logs', titleKey: 'shell.nav.logs', icon: 'mdi-console-line', sectionKey: 'shell.navSection.assets' },
+  { key: 'maintenance', titleKey: 'maintenance.title', icon: 'mdi-database-cog-outline', sectionKey: 'shell.navSection.system' },
   { key: 'admins', titleKey: 'shell.nav.admins', icon: 'mdi-shield-account-outline', sectionKey: 'shell.navSection.system' },
 ]
 

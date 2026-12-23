@@ -2,7 +2,7 @@
 
 import { computed, onMounted, ref, watch } from 'vue'
 
-import { getLogs } from '../api'
+import { getLogs, verifyLogs, type AuditVerifyResult, type LogShard } from '../api'
 import { showToast, toastError } from '../toast'
 import { t } from '../i18n'
 
@@ -11,6 +11,11 @@ const loading = ref(false)
 const logType = ref<'requests' | 'auth' | 'reports' | 'firewall'>('requests')
 const lines = ref(100)
 const logLines = ref<string[]>([])
+const verifyResult = ref<AuditVerifyResult | null>(null)
+const verifying = ref(false)
+const query = ref({ q: '', ip: '', user: '', status: 0 })
+const shards = ref<LogShard[]>([])
+const total = ref(0)
 
 const typeItems = computed(() => [
   { value: 'requests', title: t('logs.type.requests') },
@@ -36,8 +41,15 @@ const formattedLines = computed(() => logLines.value.map(displayLine))
 async function load (): Promise<void> {
   loading.value = true
   try {
-    const res = await getLogs(logType.value, lines.value)
+    const res = await getLogs(logType.value, lines.value, {
+      q: query.value.q.trim() || undefined,
+      ip: query.value.ip.trim() || undefined,
+      user: query.value.user.trim() || undefined,
+      status: query.value.status || undefined,
+    })
     logLines.value = res.lines
+    shards.value = res.shards ?? []
+    total.value = res.total ?? res.lines.length
   } catch (err) {
     toastError(err)
   } finally {
@@ -45,17 +57,38 @@ async function load (): Promise<void> {
   }
 }
 
+async function verify (): Promise<void> {
+  verifying.value = true
+  try {
+    verifyResult.value = await verifyLogs(logType.value)
+  } catch (err) {
+    toastError(err)
+  } finally {
+    verifying.value = false
+  }
+}
+
 onMounted(() => { void load() })
 
-watch([logType, lines], () => { void load() })
+watch([logType, lines], () => { verifyResult.value = null; void load() })
+
+function applyFilter (): void { void load() }
 </script>
 
 <template>
   <div>
     <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
       <h1 class="text-h5 font-weight-medium">{{ t('logs.title') }}</h1>
-      <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
+      <div class="d-flex align-center ga-2">
+        <v-btn variant="text" :loading="verifying" @click="verify">{{ t('logs.verify') }}</v-btn>
+        <v-btn variant="text" :loading="loading" @click="load">{{ t('common.refresh') }}</v-btn>
+      </div>
     </div>
+
+    <v-alert v-if="verifyResult" class="mb-4" density="compact" :type="verifyResult.valid ? 'success' : 'error'" variant="tonal">
+      {{ verifyResult.valid ? t('logs.verifyOk', { count: verifyResult.count, anchor: verifyResult.anchored ? t('logs.verifyAnchored') : t('logs.verifyUnanchored') }) : t('logs.verifyFail', { at: verifyResult.brokenAt, reason: verifyResult.message }) }}
+      <span v-if="verifyResult.legacy"> · {{ t('logs.verifyLegacy', { n: verifyResult.legacy }) }}</span>
+    </v-alert>
 
     <v-card variant="flat" class="mb-4">
       <v-card-text>
@@ -66,6 +99,17 @@ watch([logType, lines], () => { void load() })
             </v-btn>
           </v-btn-toggle>
           <v-select v-model="lines" :items="lineOptions" :label="t('logs.lines')" class="flex-shrink-0" style="max-width: 160px" />
+        </div>
+        <div class="d-flex flex-wrap align-center ga-3 mt-3">
+          <v-text-field v-model="query.q" :label="t('logs.filter.q')" density="compact" hide-details style="max-width: 220px" @keyup.enter="applyFilter" />
+          <v-text-field v-model="query.ip" :label="t('logs.filter.ip')" density="compact" hide-details style="max-width: 160px" @keyup.enter="applyFilter" />
+          <v-text-field v-model="query.user" :label="t('logs.filter.user')" density="compact" hide-details style="max-width: 160px" @keyup.enter="applyFilter" />
+          <v-text-field v-model.number="query.status" type="number" :label="t('logs.filter.status')" density="compact" hide-details style="max-width: 130px" @keyup.enter="applyFilter" />
+          <v-btn variant="tonal" color="primary" @click="applyFilter">{{ t('logs.filter.apply') }}</v-btn>
+        </div>
+        <div v-if="shards.length" class="d-flex flex-wrap align-center ga-2 mt-3">
+          <span class="text-caption text-medium-emphasis">{{ t('logs.filter.shards', { n: shards.length, total: total }) }}</span>
+          <v-chip v-for="s in shards" :key="s.name" size="x-small" variant="tonal">{{ s.name }}</v-chip>
         </div>
       </v-card-text>
     </v-card>

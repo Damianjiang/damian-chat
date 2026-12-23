@@ -24,11 +24,11 @@ const (
 )
 
 var adminPermissionKeys = []string{
-	"overview", "users", "security", "limits", "assets", "feedback", "honeypot", "notices", "logs", "admins",
+	"overview", "users", "security", "limits", "assets", "feedback", "honeypot", "notices", "logs", "maintenance", "admins",
 }
 
 var adminAssignablePerms = []string{
-	"overview", "users", "security", "limits", "assets", "feedback", "honeypot", "notices", "logs",
+	"overview", "users", "security", "limits", "assets", "feedback", "honeypot", "notices", "logs", "maintenance",
 }
 
 type AdminAccount struct {

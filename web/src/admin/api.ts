@@ -237,6 +237,20 @@ export interface SecurityConfig {
   hasPass: boolean
   siteName: string
   emailIpDailyLimit: number
+  enableRegistration: boolean
+  enableMoments: boolean
+  enableFileTransfer: boolean
+  enableVoice: boolean
+  enableGroups: boolean
+  enableFriendAdd: boolean
+  enableFavorites: boolean
+  enableProfileEdit: boolean
+  maxDevicesPerUser: number
+  autoCleanupEnabled: boolean
+  envCheckEnabled: boolean
+  envCheckStrict: boolean
+  messageRetentionDays: number
+  maxMessagesPerConversation: number
   hasCfToken: boolean
   cfZoneId: string
   cfConfigured: boolean
@@ -471,8 +485,44 @@ export const getOverview = () => request<AdminOverview>('GET', '/api/admin/overv
 export const refreshCloudflare = () => request<CloudflareStats>('POST', '/api/admin/cf/refresh')
 export const getHealth = () => request<Health>('GET', '/api/admin/health')
 export const getOnline = () => request<Online>('GET', '/api/admin/online')
-export const getLogs = (type: string, lines: number) =>
-  request<{ lines: string[] }>('GET', '/api/admin/logs', { query: { type, lines } })
+export interface LogQuery {
+  q?: string
+  ip?: string
+  user?: string
+  status?: number
+  since?: string
+}
+
+export interface LogShard { name: string; bytes: number; updated: string }
+
+export const getLogs = (type: string, lines: number, f: LogQuery = {}) =>
+  request<{ lines: string[], total: number, shards: LogShard[], maxShards: number }>('GET', '/api/admin/logs', { query: { type, lines, ...f } })
+
+export interface MaintenanceInfo {
+  usage: Record<string, { bytes: number, files: number, path: string }>
+  totalBytes: number
+  diskFree: number
+  shards: Record<string, LogShard[]>
+  maxShards: number
+  retentionDays: number
+}
+
+export const getMaintenance = () => request<MaintenanceInfo>('GET', '/api/admin/maintenance')
+
+export const postMaintenanceCleanup = (payload: { logs?: boolean, temp?: boolean, cache?: boolean, data?: boolean, olderDays?: number }) =>
+  request<Record<string, number | boolean>>('POST', '/api/admin/maintenance/cleanup', { body: payload })
+
+export interface AuditVerifyResult {
+  valid: boolean
+  count: number
+  legacy: number
+  brokenAt: number
+  anchored: boolean
+  message: string
+}
+
+export const verifyLogs = (type: string) =>
+  request<AuditVerifyResult>('POST', '/api/admin/logs/verify', { query: { type } })
 
 export const getUsers = () => request<AdminUserList>('GET', '/api/admin/users')
 

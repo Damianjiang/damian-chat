@@ -20,7 +20,7 @@
         <v-card-text class="text-body-medium" style="white-space: pre-wrap; word-break: break-word">{{ confirmState.text }}</v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="resolveConfirm(false)">{{ confirmState.cancelText }}</v-btn>
+          <v-btn v-if="confirmState.cancelText" variant="text" @click="resolveConfirm(false)">{{ confirmState.cancelText }}</v-btn>
           <v-btn :color="confirmState.danger ? 'error' : 'primary'" variant="flat" @click="resolveConfirm(true)">{{ confirmState.confirmText }}</v-btn>
         </v-card-actions>
       </v-card>
@@ -65,7 +65,8 @@
   import { api, clearTokens, getAccessToken } from '@/lib/api'
   import { setHumanVerifyEnabled } from '@/lib/verify'
   import { dismissSecurityAlert, securityAlertState } from '@/lib/securityAlert'
-  import { siteName } from '@/lib/site'
+  import { siteName, setSiteName } from '@/lib/site'
+  import { applyPolicy } from '@/lib/policy'
   import { readNotifyPrefs } from '@/lib/browserNotify'
   import { requestNotificationPermission } from '@/lib/permissions'
   import { watchSystemTheme } from '@/lib/theme'
@@ -118,7 +119,11 @@
 
     try { await auth.accountSwitchGuard(auth.user!.id) } catch {  }
     void api.get('/auth/policy', { timeout: 5000 })
-      .then(res => setHumanVerifyEnabled(res.data?.challenge !== 'none' && !!(res.data?.slider || res.data?.captcha)))
+      .then(res => {
+        applyPolicy(res.data)
+        setSiteName(res.data?.siteName)
+        setHumanVerifyEnabled(res.data?.challenge !== 'none' && !!(res.data?.slider || res.data?.captcha))
+      })
       .catch(() => {})
     await Promise.allSettled([conversations.loadSessions(), contacts.load(), contacts.loadRequests()])
 

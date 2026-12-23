@@ -39,28 +39,46 @@ type chunkCompleteReq struct {
 	UploadId string `json:"uploadId"`
 }
 
-// chunkMuMap 会话级互斥：同一 uploadId 的并发写分片串行化，避免同 index 写坏文件。引用计数归零即删除，防止大量上传会话导致 map 无限增长。
 type chunkLock struct {
-	mu   sync.Mutex
-	refs int
+	mu    sync.RWMutex
+	parts map[int]*sync.Mutex
+	refs  int
 }
 
 var chunkMuMap = map[string]*chunkLock{}
 var chunkMuMapMu sync.Mutex
 
-func lockChunkMutex(uploadId string) func() {
+func lockChunkMutex(uploadId string, index int) func() {
 	chunkMuMapMu.Lock()
 	m, ok := chunkMuMap[uploadId]
 	if !ok {
-		m = &chunkLock{}
+		m = &chunkLock{parts: map[int]*sync.Mutex{}}
 		chunkMuMap[uploadId] = m
 	}
 	m.refs++
+	var partMu *sync.Mutex
+	if index >= 0 {
+		partMu = m.parts[index]
+		if partMu == nil {
+			partMu = &sync.Mutex{}
+			m.parts[index] = partMu
+		}
+	}
 	chunkMuMapMu.Unlock()
 
-	m.mu.Lock()
+	if index >= 0 {
+		m.mu.RLock()
+		partMu.Lock()
+	} else {
+		m.mu.Lock()
+	}
 	return func() {
-		m.mu.Unlock()
+		if index >= 0 {
+			partMu.Unlock()
+			m.mu.RUnlock()
+		} else {
+			m.mu.Unlock()
+		}
 		chunkMuMapMu.Lock()
 		m.refs--
 		if m.refs <= 0 && chunkMuMap[uploadId] == m {
@@ -231,9 +249,24 @@ func (a *App) handleChunkInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(safeName))
+	if blockedUploadExtension(ext) {
+		a.Log.Write("auth", map[string]any{
+			"ts": Now(), "result": "upload-ext-reject", "user": me, "ext": ext, "ip": clientIP(r),
+		})
+		fail(w, http.StatusBadRequest, "不允许上传该类型文件")
+		return
+	}
 	kind, kindOK := normalizeUploadKind(req.Kind)
 	if !kindOK {
 		fail(w, http.StatusBadRequest, "上传类型不合法")
+		return
+	}
+	if kind == "voice" && !a.Sec.Features().EnableVoice {
+		fail(w, http.StatusForbidden, "管理员已关闭语音消息")
+		return
+	}
+	if normalizeFileScope(req.Scope) == fileScopeMoment && !a.Sec.Features().EnableMoments {
+		fail(w, http.StatusForbidden, "管理员已关闭朋友圈功能")
 		return
 	}
 
@@ -255,15 +288,7 @@ func (a *App) handleChunkInit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := a.Files.Config
-	var cap int64
-	switch kind {
-	case "voice":
-		cap = minInt64(cfg.MaxFileBytes, 10<<20)
-	case "avatar":
-		cap = minInt64(cfg.MaxFileBytes, cfg.MaxAvatarBytes)
-	default:
-		cap = cfg.MaxFileBytes
-	}
+	cap := capForKind(cfg, kind)
 	if req.Size > cap {
 		fail(w, http.StatusBadRequest, "文件超过大小限制（"+strconv.FormatInt(cap/1024/1024, 10)+"MB）")
 		return
@@ -388,7 +413,7 @@ func (a *App) handleChunkPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlockChunk := lockChunkMutex(uploadId)
+	unlockChunk := lockChunkMutex(uploadId, index)
 	defer unlockChunk()
 
 	var expected int64
@@ -398,7 +423,10 @@ func (a *App) handleChunkPut(w http.ResponseWriter, r *http.Request) {
 		expected = s.ChunkSize
 	}
 
-	body := http.MaxBytesReader(w, r.Body, s.ChunkSize+1)
+	var body io.Reader = http.MaxBytesReader(w, r.Body, s.ChunkSize+1)
+	if a.Files.Config.MaxUploadBytesPerSecond > 0 {
+		body = &rateReader{base: body, bucket: transferBucketFor("ul", me, a.Files.Config.MaxUploadBytesPerSecond)}
+	}
 	tmpPath := filepath.Join(dir, chunkTmpName(index))
 	partPath := filepath.Join(dir, chunkPartName(index))
 
@@ -431,6 +459,56 @@ func (a *App) handleChunkPut(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type chunkMergeReader struct {
+	dir         string
+	total       int
+	next        int
+	firstOffset int64
+	cur         *os.File
+}
+
+func (r *chunkMergeReader) Read(p []byte) (int, error) {
+	for {
+		if r.cur == nil {
+			if r.next >= r.total {
+				return 0, io.EOF
+			}
+			f, err := os.Open(filepath.Join(r.dir, chunkPartName(r.next)))
+			if err != nil {
+				return 0, err
+			}
+			idx := r.next
+			r.next++
+			if idx == 0 && r.firstOffset > 0 {
+				if _, err := f.Seek(r.firstOffset, io.SeekStart); err != nil {
+					_ = f.Close()
+					return 0, err
+				}
+			}
+			r.cur = f
+		}
+		n, err := r.cur.Read(p)
+		if err == io.EOF {
+			_ = r.cur.Close()
+			r.cur = nil
+			if n > 0 {
+				return n, nil
+			}
+			continue
+		}
+		return n, err
+	}
+}
+
+func (r *chunkMergeReader) Close() error {
+	if r.cur == nil {
+		return nil
+	}
+	err := r.cur.Close()
+	r.cur = nil
+	return err
+}
+
 func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 	me := requireUserID(w, r)
 	if me == "" {
@@ -446,7 +524,7 @@ func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 与分片写入/取消会话共用同一把会话锁：防止并发合并/边合并边删导致目录竞争。
-	unlockChunk := lockChunkMutex(s.UploadId)
+	unlockChunk := lockChunkMutex(s.UploadId, -1)
 	defer unlockChunk()
 
 	missing := []int{}
@@ -471,27 +549,17 @@ func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	files := make([]*os.File, 0, s.TotalChunks)
-	defer func() {
-		for _, f := range files {
-			_ = f.Close()
-		}
-	}()
-	readers := make([]io.Reader, 0, s.TotalChunks)
-	for i := 0; i < s.TotalChunks; i++ {
-		f, err := os.Open(filepath.Join(dir, chunkPartName(i)))
+	var head []byte
+	firstOffset := int64(0)
+	if s.Kind == "avatar" || s.Kind == "image" {
+		f, err := os.Open(filepath.Join(dir, chunkPartName(0)))
 		if err != nil {
 			fail(w, http.StatusBadRequest, "分片数据不完整")
 			return
 		}
-		files = append(files, f)
-		readers = append(readers, f)
-	}
-
-	// 图片/头像魔数校验：先读首片前 32 字节，挡掉伪装/夹带文件。
-	if s.Kind == "avatar" || s.Kind == "image" {
-		head := make([]byte, 32)
-		n, _ := io.ReadFull(files[0], head)
+		head = make([]byte, 32)
+		n, _ := io.ReadFull(f, head)
+		_ = f.Close()
 		head = head[:n]
 		if !imageMagicMatch(head, s.Ext) {
 			result := "image-magic-reject"
@@ -510,11 +578,16 @@ func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, errMsg)
 			return
 		}
-		readers[0] = io.MultiReader(bytes.NewReader(head), files[0])
+		firstOffset = int64(len(head))
 	}
-	source := io.MultiReader(readers...)
+	merge := &chunkMergeReader{dir: dir, total: s.TotalChunks, firstOffset: firstOffset}
+	defer func() { _ = merge.Close() }()
+	var source io.Reader = merge
+	if len(head) > 0 {
+		source = io.MultiReader(bytes.NewReader(head), merge)
+	}
 
-	id, dedup, saveErr := a.Files.SaveAsync(source, s.Ext, me, s.FileName, s.Kind, s.Scope)
+	id, _, dedup, saveErr := a.Files.SaveAsync(source, s.Size, s.Ext, me, s.FileName, s.Kind, s.Scope)
 	if saveErr != nil {
 		if qe := asQuotaError(saveErr); qe != nil {
 			fail(w, http.StatusRequestEntityTooLarge, qe.msg)
@@ -523,11 +596,6 @@ func (a *App) handleChunkComplete(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "文件保存失败，请稍后重试")
 		return
 	}
-
-	for _, f := range files {
-		_ = f.Close()
-	}
-	files = nil
 
 	displayName := a.Sw.Filter(s.FileName)
 	if displayName == "" {
@@ -594,7 +662,7 @@ func (a *App) handleChunkDelete(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]any{"ok": true})
 		return
 	}
-	unlockChunk := lockChunkMutex(uploadId)
+	unlockChunk := lockChunkMutex(uploadId, -1)
 	defer unlockChunk()
 	dir := chunkDirPath(uploadId)
 	if s, err := loadChunkSession(dir); err == nil && s.UserId == me {

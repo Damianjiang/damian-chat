@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"time"
 )
 
 type adminLimitsUpdate struct {
@@ -77,11 +76,12 @@ func (a *App) handleAdminFilesCleanup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAdminDataCleanup(w http.ResponseWriter, r *http.Request) {
-	removedMessages := a.Store.PruneOldMessages(7 * 24 * time.Hour)
+	_, days, maxPerConv := a.Sec.CleanupPolicy()
+	removedMessages := a.Store.PruneByPolicy(days, maxPerConv)
 	a.Log.Write("auth", map[string]any{
 		"ts":              Now(),
 		"result":          "admin-data-cleanup",
 		"removedMessages": removedMessages,
 	})
-	ok(w, map[string]any{"removedMessages": removedMessages, "keepDays": 7})
+	ok(w, map[string]any{"removedMessages": removedMessages, "keepDays": days, "maxPerConversation": maxPerConv})
 }

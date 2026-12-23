@@ -31,6 +31,17 @@ export function confirm (opts: {
   return new Promise<boolean>(res => { resolver = res })
 }
 
+export function notifyDialog (text: string, title?: string): void {
+  if (confirmState.show && resolver) return
+  confirmState.title = title ?? t('common.confirm.title')
+  confirmState.text = text
+  confirmState.confirmText = t('common.confirm')
+  confirmState.cancelText = ''
+  confirmState.danger = false
+  confirmState.show = true
+  resolver = () => {}
+}
+
 export function resolveConfirm (ok: boolean): void {
   const r = resolver
   resolver = null

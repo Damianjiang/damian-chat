@@ -117,6 +117,7 @@
   import { layoutMode } from '@/lib/device'
   import { directionTransition, navMotion } from '@/lib/navigationMotion'
   import { t } from '@/lib/i18n'
+  import { features } from '@/lib/policy'
   import { useAuthStore } from '@/stores/auth'
   import { useConversationsStore } from '@/stores/conversations'
   import VerifyDialog from '@/components/VerifyDialog.vue'
@@ -202,6 +203,14 @@
     router.push(to)
   }
 
+  watch([features, () => route.path], () => {
+    const f = features.value
+    if ((!f.enableMoments && route.path.startsWith('/moments')) ||
+      (!f.enableFriendAdd && route.path.startsWith('/discovery'))) {
+      void router.replace('/chat')
+    }
+  }, { immediate: true, deep: true })
+
   const bottomItems = computed(() => [
     { icon: 'mdi-chat-outline', label: t('nav.chat'), to: '/chat' },
     { icon: 'mdi-account-multiple', label: t('nav.contacts'), to: '/contacts' },
@@ -218,8 +227,8 @@
   const topTabs = computed(() => [
     { label: t('nav.chat'), value: '/chat' },
     { label: t('nav.contacts'), value: '/contacts' },
-    { label: t('nav.moments'), value: '/moments' },
-    { label: t('nav.discovery'), value: '/discovery' },
+    ...(features.value.enableMoments ? [{ label: t('nav.moments'), value: '/moments' }] : []),
+    ...(features.value.enableFriendAdd ? [{ label: t('nav.discovery'), value: '/discovery' }] : []),
     { label: t('nav.me'), value: '/me' },
   ])
 
@@ -231,8 +240,12 @@
   const railItems = computed(() => [
     { icon: 'mdi-chat-outline', label: t('nav.chat'), to: '/chat', prefix: '/chat' },
     { icon: 'mdi-account-multiple', label: t('nav.contacts'), to: '/contacts', prefix: '/contacts' },
-    { icon: 'mdi-camera-account', label: t('nav.moments'), to: '/moments', prefix: '/moments' },
-    { icon: 'mdi-compass', label: t('nav.discovery'), to: '/discovery', prefix: '/discovery' },
+    ...(features.value.enableMoments
+      ? [{ icon: 'mdi-camera-account', label: t('nav.moments'), to: '/moments', prefix: '/moments' }]
+      : []),
+    ...(features.value.enableFriendAdd
+      ? [{ icon: 'mdi-compass', label: t('nav.discovery'), to: '/discovery', prefix: '/discovery' }]
+      : []),
     { icon: 'mdi-account-outline', label: t('nav.me'), to: '/me', prefix: '/me' },
   ])
 

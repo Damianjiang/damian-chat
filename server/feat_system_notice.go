@@ -147,6 +147,7 @@ func (a *App) handleAdminNoticeCreate(w http.ResponseWriter, r *http.Request) {
 	conv := a.Store.EnsureSystemConversationLocked()
 	a.Store.Messages = append(a.Store.Messages, msg)
 	a.Store.MsgIndexAdd(msg)
+	a.Store.markMsgUpsertLocked(msg)
 	a.Store.OnNewMessage(msg)
 	conv.LastAt = &now
 	for uid, f := range conv.UserFlags {
@@ -220,6 +221,7 @@ func (a *App) handleAdminNoticeUpdate(w http.ResponseWriter, r *http.Request) {
 			msg.Publisher = acc.Username
 		}
 	}
+	a.Store.markMsgUpsertLocked(msg)
 	updated := copyMessage(msg)
 	a.Store.MarkDirty()
 	a.Store.Unlock()
@@ -247,6 +249,7 @@ func (a *App) handleAdminNoticeRecall(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Store.OnMessageUncounted(msg)
 	msg.Recalled = true
+	a.Store.markMsgUpsertLocked(msg)
 	conv := a.Store.EnsureSystemConversationLocked()
 	refreshSystemNoticeLastAtLocked(conv, a.Store.MessagesOf(systemNoticeConvID))
 	a.Store.MarkDirty()
@@ -279,6 +282,7 @@ func (a *App) handleAdminNoticeDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Store.Messages = kept
 	a.Store.MsgIndexRemove(msg)
+	a.Store.markMsgRemoveLocked(id)
 	conv := a.Store.EnsureSystemConversationLocked()
 	refreshSystemNoticeLastAtLocked(conv, a.Store.MessagesOf(systemNoticeConvID))
 	a.Store.MarkDirty()

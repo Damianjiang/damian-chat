@@ -38,6 +38,21 @@ type adminSecurityUpdate struct {
 	SiteName               *string
 	EmailIPDailyLimit      *int
 
+	EnableRegistration  *bool
+	EnableMoments       *bool
+	EnableFileTransfer  *bool
+	EnableVoice         *bool
+	EnableGroups        *bool
+	EnableFriendAdd     *bool
+	EnableFavorites     *bool
+	EnableProfileEdit   *bool
+	MaxDevicesPerUser   *int
+	AutoCleanupEnabled  *bool
+	EnvCheckEnabled     *bool
+	EnvCheckStrict      *bool
+	MessageRetentionDays *int
+	MaxMessagesPerConversation *int
+
 	CFApiToken        *string `json:"cfApiToken"`
 	ClearCFApiToken   *bool   `json:"clearCfApiToken"`
 	CFZoneID          *string `json:"cfZoneId"`
@@ -78,6 +93,20 @@ func (a *App) securityBody() map[string]any {
 		"hasPass":                s.SmtpPass != "",
 		"siteName":               s.SiteName,
 		"emailIpDailyLimit":      s.EmailIPDailyLimit,
+		"enableRegistration":     s.EnableRegistration,
+		"enableMoments":          s.EnableMoments,
+		"enableFileTransfer":     s.EnableFileTransfer,
+		"enableVoice":            s.EnableVoice,
+		"enableGroups":           s.EnableGroups,
+		"enableFriendAdd":        s.EnableFriendAdd,
+		"enableFavorites":        s.EnableFavorites,
+		"enableProfileEdit":      s.EnableProfileEdit,
+		"maxDevicesPerUser":      s.MaxDevicesPerUser,
+		"autoCleanupEnabled":     s.AutoCleanupEnabled,
+		"envCheckEnabled":        s.EnvCheckEnabled,
+		"envCheckStrict":         s.EnvCheckStrict,
+		"messageRetentionDays":   s.MessageRetentionDays,
+		"maxMessagesPerConversation": s.MaxMessagesPerConversation,
 		"hasCfToken":             s.CFApiToken != "",
 		"cfZoneId":               s.CFZoneID,
 		"cfConfigured":           s.CFConfigured(),
@@ -291,7 +320,50 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 			cfChanged = true
 		}
 	}
+	for _, item := range []struct {
+		val *bool
+		dst *bool
+	}{
+		{req.EnableRegistration, &next.EnableRegistration},
+		{req.EnableMoments, &next.EnableMoments},
+		{req.EnableFileTransfer, &next.EnableFileTransfer},
+		{req.EnableVoice, &next.EnableVoice},
+		{req.EnableGroups, &next.EnableGroups},
+		{req.EnableFriendAdd, &next.EnableFriendAdd},
+		{req.EnableFavorites, &next.EnableFavorites},
+		{req.EnableProfileEdit, &next.EnableProfileEdit},
+	} {
+		if item.val != nil {
+			*item.dst = *item.val
+		}
+	}
+	if a.Sec.Features() != next.Features() {
+		a.Log.Write("auth", map[string]any{
+			"ts":     Now(),
+			"result": "admin-features-updated",
+			"flags":  next.Features(),
+		})
+	}
+
 	wasCFConfigured := a.Sec.CFConfigured()
+	if req.EnvCheckEnabled != nil {
+		next.EnvCheckEnabled = *req.EnvCheckEnabled
+	}
+	if req.EnvCheckStrict != nil {
+		next.EnvCheckStrict = *req.EnvCheckStrict
+	}
+	if req.AutoCleanupEnabled != nil {
+		next.AutoCleanupEnabled = *req.AutoCleanupEnabled
+	}
+	if req.MessageRetentionDays != nil {
+		next.MessageRetentionDays = *req.MessageRetentionDays
+	}
+	if req.MaxMessagesPerConversation != nil {
+		next.MaxMessagesPerConversation = *req.MaxMessagesPerConversation
+	}
+	if req.MaxDevicesPerUser != nil {
+		next.MaxDevicesPerUser = *req.MaxDevicesPerUser
+	}
 	if req.StatusPublic != nil {
 		next.StatusPublic = *req.StatusPublic
 	}
@@ -329,6 +401,9 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Sec.ApplyFrom(next)
+	a.Store.Lock()
+	a.Store.MaxLoginSessions = next.MaxDevicesPerUser
+	a.Store.Unlock()
 	if cfChanged {
 		a.invalidateCloudflareCache()
 	}

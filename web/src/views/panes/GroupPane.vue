@@ -317,6 +317,7 @@
             <v-icon :icon="avatarUploaded ? 'mdi-check' : 'mdi-camera-plus-outline'" class="mr-1" />
             {{ avatarUploaded ? t('group.avatar.change') : t('group.avatar.pick') }}
           </v-btn>
+          <upload-progress :percent="avatarPercent" :active="avatarBusy" :label="t('group.avatar.uploading')" />
           <div class="text-caption text-medium-emphasis mt-2 text-center">{{ t('group.avatar.hint') }}</div>
         </v-card-text>
 
@@ -580,6 +581,7 @@
   import { useContactsStore } from '@/stores/contacts'
   import { useConversationsStore } from '@/stores/conversations'
   import UserAvatar from '@/components/UserAvatar.vue'
+  import UploadProgress from '@/components/UploadProgress.vue'
 
   const route = useRoute()
   const router = useRouter()
@@ -649,6 +651,7 @@
 
   const avatarDialog = ref(false)
   const avatarBusy = ref(false)
+  const avatarPercent = ref(0)
   const avatarUploaded = ref('')
   const avatarPreview = ref('')
   const avatarInput = ref<HTMLInputElement | null>(null)
@@ -685,8 +688,9 @@
     avatarPreview.value = avatarObjectUrl
 
     avatarBusy.value = true
+    avatarPercent.value = 0
     try {
-      const meta = await uploadSmart(upload, { kind: 'avatar' })
+      const meta = await uploadSmart(upload, { kind: 'avatar', onProgress: p => { avatarPercent.value = p.percent } })
       const id = meta.id
       if (!id) throw new Error(t('upload.noFileId'))
       avatarUploaded.value = id
@@ -701,6 +705,7 @@
       snack.value = true
     } finally {
       avatarBusy.value = false
+      avatarPercent.value = 0
     }
   }
 

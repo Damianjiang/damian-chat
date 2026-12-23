@@ -18,6 +18,15 @@ export function t (key: string, params?: Record<string, string | number>): strin
 
 const dict: Record<Lang, Record<string, string>> = {
   zh: {
+    'envGuard.title': '环境校验',
+    'envGuard.blocked': '当前浏览器环境未通过安全校验，请联系管理员',
+    'upload.reject.title': '无法上传',
+    'moments.img.overCap': '图片「{name}」超过 {n}，已跳过',
+    'upload.blocked.files': '管理员已关闭文件传输，无法上传',
+    'upload.blocked.moments': '管理员已关闭朋友圈功能',
+    'upload.blocked.voice': '管理员已关闭语音消息',
+    'upload.tooBig': '文件超过大小限制（{n}），无法上传',
+    'upload.empty': '文件为空，无法上传',
 
     'nav.chat': '聊天',
     'nav.contacts': '通讯录',
@@ -804,6 +813,7 @@ const dict: Record<Lang, Record<string, string>> = {
     'group.avatar.notImage': '请选择图片文件',
     'group.avatar.tooBig': '头像图片不能超过 5MB',
     'group.avatar.uploadFail': '群头像上传失败，请重试',
+    'group.avatar.uploading': '正在上传…',
     'group.avatar.updated': '群头像已更新',
     'group.avatar.saveFail': '群头像保存失败，请重试',
     'group.remove.owner': '群主不能被移除',
@@ -1110,6 +1120,15 @@ const dict: Record<Lang, Record<string, string>> = {
   },
 
   zhHant: {
+    'envGuard.title': '環境校驗',
+    'envGuard.blocked': '目前瀏覽器環境未通過安全校驗，請聯絡管理員',
+    'upload.reject.title': '無法上傳',
+    'moments.img.overCap': '圖片「{name}」超過 {n}，已跳過',
+    'upload.blocked.files': '管理員已關閉檔案傳輸，無法上傳',
+    'upload.blocked.moments': '管理員已關閉朋友圈功能',
+    'upload.blocked.voice': '管理員已關閉語音訊息',
+    'upload.tooBig': '檔案超過大小限制（{n}），無法上傳',
+    'upload.empty': '檔案為空，無法上傳',
     'nav.chat': '聊天',
     'nav.contacts': '通訊錄',
     'nav.moments': '朋友圈',
@@ -1892,6 +1911,7 @@ const dict: Record<Lang, Record<string, string>> = {
     'group.avatar.notImage': '請選擇圖片檔案',
     'group.avatar.tooBig': '頭像圖片不能超過 5MB',
     'group.avatar.uploadFail': '群頭像上傳失敗，請重試',
+    'group.avatar.uploading': '正在上傳…',
     'group.avatar.updated': '群頭像已更新',
     'group.avatar.saveFail': '群頭像儲存失敗，請重試',
     'group.remove.owner': '群主不能被移除',
@@ -2198,6 +2218,15 @@ const dict: Record<Lang, Record<string, string>> = {
   },
 
   en: {
+    'envGuard.title': 'Environment check',
+    'envGuard.blocked': 'This browser failed the environment check, please contact the administrator',
+    'upload.reject.title': 'Upload unavailable',
+    'moments.img.overCap': 'Image "{name}" exceeds {n} and was skipped',
+    'upload.blocked.files': 'File transfer has been disabled by the administrator',
+    'upload.blocked.moments': 'Moments have been disabled by the administrator',
+    'upload.blocked.voice': 'Voice messages have been disabled by the administrator',
+    'upload.tooBig': 'File exceeds the size limit ({n}) and cannot be uploaded',
+    'upload.empty': 'The file is empty and cannot be uploaded',
 
     'nav.chat': 'Chats',
     'nav.contacts': 'Contacts',
@@ -2994,6 +3023,7 @@ const dict: Record<Lang, Record<string, string>> = {
     'group.avatar.notImage': 'Please choose an image file',
     'group.avatar.tooBig': 'The image must be 5 MB or smaller',
     'group.avatar.uploadFail': 'Avatar upload failed. Please try again.',
+    'group.avatar.uploading': 'Uploading…',
     'group.avatar.updated': 'Avatar updated',
     'group.avatar.saveFail': 'Failed to save avatar. Please try again.',
     'group.remove.owner': 'The group owner cannot be removed',

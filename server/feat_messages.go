@@ -146,15 +146,15 @@ func (a *App) handleMessageHistory(w http.ResponseWriter, r *http.Request) {
 			out = []Message{}
 		} else {
 			idx := -1
-			for i, m := range list {
-				if m == before {
+			for i := len(list) - 1; i >= 0; i-- {
+				if list[i] == before {
 					idx = i
 					break
 				}
 			}
 			if idx < 0 {
-				for i, m := range list {
-					if m.CreatedAt.Time.Equal(before.CreatedAt.Time) {
+				for i := len(list) - 1; i >= 0; i-- {
+					if list[i].CreatedAt.Time.Equal(before.CreatedAt.Time) {
 						idx = i
 						break
 					}
@@ -211,6 +211,15 @@ func (a *App) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	if !isMessageType(msgType) {
 		fail(w, http.StatusBadRequest, fmt.Sprintf("不支持的消息类型 %s", msgType))
+		return
+	}
+	f := a.Sec.Features()
+	if (msgType == "image" || msgType == "file") && !f.EnableFileTransfer {
+		fail(w, http.StatusForbidden, "管理员已关闭文件传输")
+		return
+	}
+	if msgType == "voice" && (!f.EnableVoice || !f.EnableFileTransfer) {
+		fail(w, http.StatusForbidden, "管理员已关闭语音消息")
 		return
 	}
 	// system 消息只能由服务端 SystemMessages.Post 生成（Sender=system），客户端不得伪造系统提示。
@@ -338,6 +347,11 @@ func (a *App) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	if conv.Kind == "system" {
 		a.Store.Unlock()
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "系统通知禁言中，无法发送消息"})
+		return
+	}
+	if conv.Kind == "group" && !f.EnableGroups {
+		a.Store.Unlock()
+		fail(w, http.StatusForbidden, "管理员已关闭群聊功能")
 		return
 	}
 
@@ -551,6 +565,7 @@ func (a *App) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 
 	a.Store.Messages = append(a.Store.Messages, msg)
 	a.Store.MsgIndexAdd(msg)
+	a.Store.markMsgUpsertLocked(msg)
 	a.Store.OnNewMessage(msg)
 	conv.LastAt = &msg.CreatedAt
 	msgCopy := copyMessage(msg) // 锁内快照，避免广播序列化与并发撤回/编辑竞争
@@ -599,7 +614,7 @@ func (a *App) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Store.Messages = kept
 	a.Store.MsgIndexRemove(msg)
-	a.Store.MarkDirty()
+	a.Store.markMsgRemoveLocked(id)
 	a.Store.Unlock()
 
 	if conns := a.memberConnections(convId); len(conns) > 0 {
@@ -659,6 +674,7 @@ func (a *App) handleRecallMessage(w http.ResponseWriter, r *http.Request) {
 	msg.PatTarget = nil
 	msg.ClientMsgId = nil
 	a.Store.RebuildFileRefsForConversationLocked(msg.ConversationId)
+	a.Store.markMsgUpsertLocked(msg)
 	msgCopy := copyMessage(msg) // 锁内快照，广播/响应序列化不再读共享指针
 	a.Store.MarkDirty()         // 撤回/清空必须落盘：否则服务一重启，撤回的消息带着原文复活。
 	a.Store.Unlock()

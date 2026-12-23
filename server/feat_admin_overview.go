@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,7 +12,7 @@ import (
 	"time"
 )
 
-func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
+func buildAdminOverview(a *App) map[string]any {
 	now := time.Now()
 	loc := now.Location()
 	today := now.Format("2006-01-02")
@@ -78,7 +77,8 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	blockedToday = fwDailyBlocked[today]
 	bannedToday = fwDailyBanned[today]
 
-	honeyTotal, honeyDaily := a.honeyEventStats(loc)
+	heavy := adminHeavyStats(a, loc)
+	honeyDaily := heavy.honeyDaily
 	honeyToday := honeyDaily[today]
 
 	dailyRows := make([]map[string]any, 0, len(days))
@@ -91,7 +91,7 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	recent := a.recentAttackFeed(12)
+	recent := heavy.recent
 
 	sysMemTotal, sysMemUsed := sysMemInfoMB()
 	sysMemPercent := 0.0
@@ -99,7 +99,7 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		sysMemPercent = float64(sysMemUsed) * 100 / float64(sysMemTotal)
 	}
 	diskTotal, diskFree := sysDiskFreeMB(a.Dir)
-	dataBytes, dataFiles := dirUsage(dataDir())
+	dataBytes, dataFiles := heavy.dataBytes, heavy.dataFiles
 
 	honeyEnabled, honeyTarpit := false, false
 	if a.Honey != nil {
@@ -115,7 +115,7 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	sysMb := round1(float64(mem.Sys) / 1048576)
 	netSample := sysNetSnapshot()
 
-	ok(w, map[string]any{
+	return map[string]any{
 		"time":          Now(),
 		"uptimeSeconds": int64(time.Since(a.StartedAt).Seconds()),
 		"users": map[string]any{
@@ -134,7 +134,7 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 			"bansTotal":      banTotal,
 			"bansToday":      bannedToday,
 			"activeBans":     activeBans,
-			"honeypotTotal":  honeyTotal,
+			"honeypotTotal":  heavy.honeyTotal,
 			"honeypotToday":  honeyToday,
 			"honeypotOn":     honeyEnabled,
 			"honeypotTarpit": honeyTarpit,
@@ -176,7 +176,7 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"history":                metricsHistorySnapshot(120, adminMetricsAllow()),
 		"historyIntervalSeconds": 6,
 		"recentAttacks":          recent,
-	})
+	}
 }
 
 // instanceVersion 读取前端构建产物 version.json 中的界面版本号与构建版本号。

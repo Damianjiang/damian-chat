@@ -122,6 +122,7 @@ func (a *App) sendWelcomeNotice(userID string) {
 	conv := a.Store.EnsureSystemConversationLocked()
 	a.Store.Messages = append(a.Store.Messages, msg)
 	a.Store.MsgIndexAdd(msg)
+	a.Store.markMsgUpsertLocked(msg)
 	a.Store.OnNewMessage(msg)
 	conv.LastAt = &now
 	if f, ok := conv.UserFlags[userID]; ok {

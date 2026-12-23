@@ -6,7 +6,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +22,19 @@ import (
 
 var allowedImageExt = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif"}
 var allowedAudioExt = []string{".mp3", ".m4a", ".ogg", ".wav", ".amr", ".webm"}
+var blockedUploadExt = []string{
+	".svg", ".svgz", ".html", ".htm", ".xhtml", ".shtml", ".mhtml",
+	".php", ".phtml", ".php3", ".php4", ".php5", ".php7", ".phar",
+	".jsp", ".jspx", ".asp", ".aspx", ".ashx", ".asmx", ".cgi",
+	".exe", ".dll", ".so", ".dylib", ".com", ".pif", ".scr", ".msi", ".msp",
+	".jar", ".war", ".ear", ".class", ".lnk", ".reg", ".hta",
+	".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".wsf",
+	".htaccess", ".user.ini", ".web.config",
+}
+
+func blockedUploadExtension(ext string) bool {
+	return containsExt(blockedUploadExt, strings.ToLower(ext))
+}
 
 func containsExt(list []string, ext string) bool {
 	for _, e := range list {
@@ -43,6 +59,9 @@ func normalizeUploadKind(kind string) (string, bool) {
 }
 
 func contentTypeFor(ext string) string {
+	if blockedUploadExtension(ext) {
+		return "application/octet-stream"
+	}
 	switch strings.ToLower(ext) {
 	case ".png":
 		return "image/png"
@@ -295,53 +314,6 @@ func (a *App) recoverUserId(uidHash string) string {
 	return ""
 }
 
-type throttleReader struct {
-	base        io.Reader
-	bytesPerSec int64
-	mu          sync.Mutex
-	history     []throttleEntry
-}
-
-type throttleEntry struct {
-	at    int64
-	bytes int
-}
-
-func (t *throttleReader) Read(p []byte) (int, error) {
-	n, err := t.base.Read(p)
-	t.throttle(n)
-	return n, err
-}
-
-func (t *throttleReader) throttle(bytesRead int) {
-	if t.bytesPerSec <= 0 || bytesRead <= 0 {
-		return
-	}
-	now := time.Now().UnixMilli()
-	t.mu.Lock()
-	for len(t.history) > 0 && now-t.history[0].at > 1000 {
-		t.history = t.history[1:]
-	}
-	var windowBytes int64
-	for _, h := range t.history {
-		windowBytes += int64(h.bytes)
-	}
-	t.history = append(t.history, throttleEntry{at: now, bytes: bytesRead})
-	over := windowBytes + int64(bytesRead) - t.bytesPerSec
-	var sleepMs int
-	if over > 0 {
-		secs := float64(over) / float64(t.bytesPerSec)
-		sleepMs = int(secs*1000 + 0.999)
-		if sleepMs < 1 {
-			sleepMs = 1
-		}
-	}
-	t.mu.Unlock()
-	if sleepMs > 0 {
-		time.Sleep(time.Duration(sleepMs) * time.Millisecond)
-	}
-}
-
 func registerFileRoutes(mux *http.ServeMux, a *App) {
 	mux.HandleFunc("POST /api/files/upload", a.handleFileUpload)
 	mux.HandleFunc("GET /api/files/{id}/ticket", a.handleFileTicket)
@@ -366,6 +338,54 @@ func isImageMeta(m *FileMeta) bool {
 	return containsExt(allowedImageExt, ext)
 }
 
+type uploadForm struct {
+	name  string
+	kind  string
+	scope string
+	body  io.Reader
+}
+
+func readUploadForm(r *http.Request) (*uploadForm, error) {
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || params["boundary"] == "" {
+		return nil, errors.New("invalid multipart")
+	}
+	mr := multipart.NewReader(r.Body, params["boundary"])
+	out := &uploadForm{
+		kind:  r.URL.Query().Get("kind"),
+		scope: r.URL.Query().Get("scope"),
+	}
+	for {
+		p, err := mr.NextPart()
+		if err == io.EOF {
+			return nil, errors.New("missing file")
+		}
+		if err != nil {
+			return nil, err
+		}
+		field := p.FormName()
+		switch field {
+		case "kind", "scope":
+			b, e := io.ReadAll(io.LimitReader(p, 4096))
+			if e != nil {
+				return nil, e
+			}
+			if field == "kind" && out.kind == "" {
+				out.kind = string(b)
+			}
+			if field == "scope" && out.scope == "" {
+				out.scope = string(b)
+			}
+		case "file":
+			out.name = p.FileName()
+			out.body = p
+			return out, nil
+		default:
+			_, _ = io.Copy(io.Discard, io.LimitReader(p, 4096))
+		}
+	}
+}
+
 func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	me := requireUserID(w, r)
 	if me == "" {
@@ -386,30 +406,40 @@ func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 仅 4MB 内存缓冲，其余溢写临时文件，避免并发上传把 64MB/请求 打进堆内存（内存放大 DoS）。
-	if err := r.ParseMultipartForm(4 << 20); err != nil {
-		fail(w, http.StatusBadRequest, "文件为空")
+	form, ferr := readUploadForm(r)
+	if ferr != nil {
+		var mb *http.MaxBytesError
+		if errors.As(ferr, &mb) {
+			fail(w, http.StatusRequestEntityTooLarge, "文件超过大小限制")
+		} else {
+			fail(w, http.StatusBadRequest, "文件为空")
+		}
 		return
 	}
-	if r.MultipartForm != nil {
-		defer func() { _ = r.MultipartForm.RemoveAll() }()
-	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil || hdr == nil || hdr.Size == 0 {
-		fail(w, http.StatusBadRequest, "文件为空")
-		return
-	}
-	defer file.Close()
-
-	safeName, nameOK := CleanFileName(hdr.Filename, 120)
+	safeName, nameOK := CleanFileName(form.name, 120)
 	if !nameOK {
 		fail(w, http.StatusBadRequest, "文件名不合法")
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(safeName))
-	kind, kindOK := normalizeUploadKind(r.FormValue("kind"))
+	if blockedUploadExtension(ext) {
+		a.Log.Write("auth", map[string]any{
+			"ts": Now(), "result": "upload-ext-reject", "user": me, "ext": ext, "ip": clientIP(r),
+		})
+		fail(w, http.StatusBadRequest, "不允许上传该类型文件")
+		return
+	}
+	kind, kindOK := normalizeUploadKind(form.kind)
 	if !kindOK {
 		fail(w, http.StatusBadRequest, "上传类型不合法")
+		return
+	}
+	if kind == "voice" && !a.Sec.Features().EnableVoice {
+		fail(w, http.StatusForbidden, "管理员已关闭语音消息")
+		return
+	}
+	if form.scope != "" && normalizeFileScope(form.scope) == fileScopeMoment && !a.Sec.Features().EnableMoments {
+		fail(w, http.StatusForbidden, "管理员已关闭朋友圈功能")
 		return
 	}
 
@@ -427,24 +457,11 @@ func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := a.Files.Config
-	var cap int64
-	switch kind {
-	case "voice":
-		cap = minInt64(cfg.MaxFileBytes, 10<<20)
-	case "avatar":
-		cap = minInt64(cfg.MaxFileBytes, cfg.MaxAvatarBytes)
-	default:
-		cap = cfg.MaxFileBytes
-	}
-	if hdr.Size > cap {
-		fail(w, http.StatusBadRequest, "文件超过大小限制（"+strconv.FormatInt(cap/1024/1024, 10)+"MB）")
-		return
-	}
-
+	cap := capForKind(cfg, kind)
 	var head []byte
 	if kind == "avatar" || kind == "image" {
 		head = make([]byte, 32)
-		n, _ := io.ReadFull(file, head)
+		n, _ := io.ReadFull(form.body, head)
 		head = head[:n]
 		if !imageMagicMatch(head, ext) {
 			result := "image-magic-reject"
@@ -465,19 +482,29 @@ func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var source io.Reader = file
+	var source io.Reader = form.body
 	if len(head) > 0 {
-		source = io.MultiReader(bytes.NewReader(head), file)
+		source = io.MultiReader(bytes.NewReader(head), form.body)
+	}
+	if cfg.MaxUploadBytesPerSecond > 0 {
+		source = &rateReader{base: source, bucket: transferBucketFor("ul", me, cfg.MaxUploadBytesPerSecond)}
 	}
 
-	scope := normalizeFileScope(r.FormValue("scope"))
-	id, dedup, saveErr := a.Files.SaveAsync(source, ext, me, safeName, kind, scope)
+	scope := normalizeFileScope(form.scope)
+	id, savedSize, dedup, saveErr := a.Files.SaveAsync(source, cap, ext, me, safeName, kind, scope)
 	if saveErr != nil {
 		if qe := asQuotaError(saveErr); qe != nil {
 			fail(w, http.StatusRequestEntityTooLarge, qe.msg)
 			return
 		}
-		fail(w, http.StatusInternalServerError, "文件保存失败，请稍后重试")
+		var mb *http.MaxBytesError
+		if errors.As(saveErr, &mb) {
+			fail(w, http.StatusRequestEntityTooLarge, "文件超过大小限制")
+		} else if errors.Is(saveErr, errEmptyFile) {
+			fail(w, http.StatusBadRequest, "文件为空")
+		} else {
+			fail(w, http.StatusInternalServerError, "文件保存失败，请稍后重试")
+		}
 		return
 	}
 
@@ -528,7 +555,7 @@ func (a *App) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		"url":          "/api/files/" + id + "?t=" + a.signTicket(id, me, currentSid(r), clientIP(r)),
 		"kind":         kind,
 		"ext":          ext,
-		"size":         hdr.Size,
+		"size":         savedSize,
 		"deduplicated": dedup,
 		"note":         note,
 	})
@@ -594,7 +621,18 @@ func (a *App) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	a.streamFile(w, r, meta)
+	var dlRetry int
+	if a.ActionRL.IsOverLimit("file-download", me, 300, time.Minute, &dlRetry) ||
+		a.ActionRL.IsOverLimit("file-download-ip", clientIP(r), 900, time.Minute, &dlRetry) {
+		if dlRetry < 1 {
+			dlRetry = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(dlRetry))
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "下载过于频繁，请稍后再试"})
+		return
+	}
+
+	a.streamFile(w, r, meta, me)
 }
 
 // 豁免引用索引（带 5 秒缓存，避免每次图片请求全表扫描）
@@ -671,24 +709,13 @@ func (a *App) rebuildFileExemptCache() {
 	fileExemptCache.mu.Unlock()
 }
 
-type throttleReadSeeker struct {
-	*throttleReader
-	seeker io.Seeker
-}
-
-func (t *throttleReadSeeker) Seek(offset int64, whence int) (int64, error) {
-	t.mu.Lock()
-	t.history = nil
-	t.mu.Unlock()
-	return t.seeker.Seek(offset, whence)
-}
-
-func (a *App) streamFile(w http.ResponseWriter, r *http.Request, meta *FileMeta) {
+func (a *App) streamFile(w http.ResponseWriter, r *http.Request, meta *FileMeta, me string) {
 	ext := strings.ToLower(filepath.Ext(meta.Path))
 	inline := fileContentInlinePreviewable(ext)
 	limit := a.Files.Config.MaxDownloadBytesPerSecond
 
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	// 受保护文件禁止浏览器/代理落盘缓存：撤回、移出会话、删消息后立即失去访问能力。
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Pragma", "no-cache")
@@ -720,7 +747,8 @@ func (a *App) streamFile(w http.ResponseWriter, r *http.Request, meta *FileMeta)
 
 	var rs io.ReadSeeker = f
 	if limit > 0 {
-		rs = &throttleReadSeeker{throttleReader: &throttleReader{base: f, bytesPerSec: limit}, seeker: f}
+		bucket := transferBucketFor("dl", me, limit)
+		rs = &rateReadSeeker{rateReader: &rateReader{base: f, bucket: bucket}, seeker: f}
 	}
 	http.ServeContent(w, r, meta.FileName, st.ModTime(), rs)
 }

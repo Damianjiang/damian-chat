@@ -1,5 +1,7 @@
 import { api } from '@/lib/api'
 import { t } from '@/lib/i18n'
+import { notifyDialog } from '@/lib/confirm'
+import { ensurePolicy, precheckUpload } from '@/lib/policy'
 
 export interface UploadProgress {
   loaded: number
@@ -90,10 +92,14 @@ export function isChunkedUpload (file: File | Blob): boolean {
 
 async function uploadSingle (file: File | Blob, opts: UploadOptions): Promise<UploadResult> {
   const form = new FormData()
-  form.append('file', file, resolveFileName(file, opts))
   if (opts.kind) form.append('kind', opts.kind)
   if (opts.scope) form.append('scope', opts.scope)
+  form.append('file', file, resolveFileName(file, opts))
   const res = await api.post('/files/upload', form, {
+    params: {
+      ...(opts.kind ? { kind: opts.kind } : {}),
+      ...(opts.scope ? { scope: opts.scope } : {}),
+    },
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: LONG_TIMEOUT,
     signal: opts.signal,
@@ -270,6 +276,12 @@ export async function uploadSmart (
   file: File | Blob,
   opts: UploadOptions = {},
 ): Promise<UploadResult> {
+  await ensurePolicy()
+  const reject = precheckUpload(file, opts)
+  if (reject) {
+    notifyDialog(reject, t('upload.reject.title'))
+    throw new Error(reject)
+  }
   if (isChunkedUpload(file)) {
     return uploadChunked(file, opts)
   }

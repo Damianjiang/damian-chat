@@ -222,12 +222,14 @@
           </div>
 
           <div class="d-flex align-center ga-4">
+            <Transition name="avatar-pop">
             <user-avatar
               v-if="avatarPreview"
               :nickname="auth.user?.nickname"
               :size="72"
               :src="avatarPreview"
             />
+            </Transition>
 
             <div v-else class="text-body-small text-medium-emphasis">
               {{ avatarBusy ? t('profile.avatar.uploading') : t('profile.avatar.pick') }}
@@ -245,6 +247,8 @@
           >
             {{ t('profile.avatar.choose') }}
           </v-btn>
+
+          <upload-progress :percent="avatarPercent" :active="avatarBusy" :label="t('profile.avatar.uploading')" />
 
           <input
             ref="avatarInput"
@@ -285,6 +289,7 @@
   import { fileUrl } from '@/lib/files'
   import { compressImage } from '@/lib/imgCompress'
   import { avatarColor } from '@/lib/utils'
+  import UploadProgress from '@/components/UploadProgress.vue'
   import { useAuthStore } from '@/stores/auth'
 
   const router = useRouter()
@@ -353,6 +358,7 @@
   const avatarDialog = ref(false)
   const avatarPreview = ref('')
   const avatarBusy = ref(false)
+  const avatarPercent = ref(0)
   const avatarInput = ref<HTMLInputElement | null>(null)
 
   const avatarUploaded = ref('')
@@ -386,8 +392,9 @@
     avatarPreview.value = avatarObjectUrl
 
     avatarBusy.value = true
+    avatarPercent.value = 0
     try {
-      const meta = await uploadSmart(upload, { kind: 'avatar' })
+      const meta = await uploadSmart(upload, { kind: 'avatar', onProgress: p => { avatarPercent.value = p.percent } })
       const id = meta.id
       if (!id) throw new Error(t('upload.noFileId'))
 
@@ -404,6 +411,7 @@
       toast(error?.response?.data?.error ?? t('profile.avatar.fail'))
     } finally {
       avatarBusy.value = false
+      avatarPercent.value = 0
     }
   }
 
@@ -577,4 +585,9 @@
   max-width: 240px;
   line-height: 1.5;
 }
+</style>
+
+<style scoped>
+.avatar-pop-enter-active { transition: opacity 0.28s ease, transform 0.28s ease; }
+.avatar-pop-enter-from { opacity: 0; transform: scale(0.88) rotate(-4deg); }
 </style>

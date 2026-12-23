@@ -161,6 +161,21 @@ type SecuritySettings struct {
 	CFApiToken string
 	CFZoneID   string
 
+	EnableRegistration  bool
+	EnableMoments       bool
+	EnableFileTransfer  bool
+	EnableVoice         bool
+	EnableGroups        bool
+	EnableFriendAdd     bool
+	EnableFavorites     bool
+	EnableProfileEdit   bool
+	MaxDevicesPerUser   int
+	AutoCleanupEnabled  bool
+	EnvCheckEnabled     bool
+	EnvCheckStrict      bool
+	MessageRetentionDays int
+	MaxMessagesPerConversation int
+
 	// 用户端 / 登录页「系统状态」展示开关与各项指标开关
 	StatusPublic      bool
 	StatusShowCPU     bool
@@ -200,6 +215,20 @@ func defaultSecurity() *SecuritySettings {
 		SmtpSsl:                true,
 		SiteName:               "大面聊天",
 		EmailIPDailyLimit:      5,
+		EnableRegistration:     true,
+		EnableMoments:          true,
+		EnableFileTransfer:     true,
+		EnableVoice:            true,
+		EnableGroups:           true,
+		EnableFriendAdd:        true,
+		EnableFavorites:        true,
+		EnableProfileEdit:      true,
+		MaxDevicesPerUser:      5,
+		AutoCleanupEnabled:     true,
+		EnvCheckEnabled:        true,
+		EnvCheckStrict:         false,
+		MessageRetentionDays:   7,
+		MaxMessagesPerConversation: 0,
 		StatusPublic:           true,
 		StatusShowCPU:          true,
 		StatusShowMemory:       true,
@@ -336,6 +365,9 @@ func (s *SecuritySettings) normalizeInPlace() {
 	}
 	s.SiteName = normalizeSiteName(s.SiteName)
 	s.EmailIPDailyLimit = clampInt(s.EmailIPDailyLimit, 1, 1000)
+	s.MaxDevicesPerUser = clampInt(s.MaxDevicesPerUser, 1, 50)
+	s.MessageRetentionDays = clampInt(s.MessageRetentionDays, 0, 3650)
+	s.MaxMessagesPerConversation = clampInt(s.MaxMessagesPerConversation, 0, 100000)
 	s.CFApiToken = strings.TrimSpace(s.CFApiToken)
 	s.CFZoneID = strings.TrimSpace(s.CFZoneID)
 }
@@ -379,6 +411,18 @@ func (s *SecuritySettings) StatusVisibility() StatusVisibility {
 }
 
 // editCopy 返回一份可安全修改的设置副本（不共享锁），供保存接口“先校验/落盘，成功后再替换内存”使用。
+func (s *SecuritySettings) EnvGuardPolicy() (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.EnvCheckEnabled, s.EnvCheckStrict
+}
+
+func (s *SecuritySettings) CleanupPolicy() (bool, int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.AutoCleanupEnabled, s.MessageRetentionDays, s.MaxMessagesPerConversation
+}
+
 func (s *SecuritySettings) editCopy() *SecuritySettings {
 	return &SecuritySettings{
 		RegisterKey:            s.RegisterKey,
@@ -406,6 +450,20 @@ func (s *SecuritySettings) editCopy() *SecuritySettings {
 		SmtpSsl:                s.SmtpSsl,
 		SiteName:               s.SiteName,
 		EmailIPDailyLimit:      s.EmailIPDailyLimit,
+		EnableRegistration:     s.EnableRegistration,
+		EnableMoments:          s.EnableMoments,
+		EnableFileTransfer:     s.EnableFileTransfer,
+		EnableVoice:            s.EnableVoice,
+		EnableGroups:           s.EnableGroups,
+		EnableFriendAdd:        s.EnableFriendAdd,
+		EnableFavorites:        s.EnableFavorites,
+		EnableProfileEdit:      s.EnableProfileEdit,
+		MaxDevicesPerUser:       s.MaxDevicesPerUser,
+		AutoCleanupEnabled:      s.AutoCleanupEnabled,
+		EnvCheckEnabled:         s.EnvCheckEnabled,
+		EnvCheckStrict:          s.EnvCheckStrict,
+		MessageRetentionDays:    s.MessageRetentionDays,
+		MaxMessagesPerConversation: s.MaxMessagesPerConversation,
 		CFApiToken:             s.CFApiToken,
 		CFZoneID:               s.CFZoneID,
 		StatusPublic:           s.StatusPublic,
@@ -481,6 +539,20 @@ func (s *SecuritySettings) ApplyFrom(o *SecuritySettings) {
 	s.SmtpSsl = o.SmtpSsl
 	s.SiteName = o.SiteName
 	s.EmailIPDailyLimit = o.EmailIPDailyLimit
+	s.EnableRegistration = o.EnableRegistration
+	s.EnableMoments = o.EnableMoments
+	s.EnableFileTransfer = o.EnableFileTransfer
+	s.EnableVoice = o.EnableVoice
+	s.EnableGroups = o.EnableGroups
+	s.EnableFriendAdd = o.EnableFriendAdd
+	s.EnableFavorites = o.EnableFavorites
+	s.EnableProfileEdit = o.EnableProfileEdit
+	s.MaxDevicesPerUser = o.MaxDevicesPerUser
+	s.AutoCleanupEnabled = o.AutoCleanupEnabled
+	s.EnvCheckEnabled = o.EnvCheckEnabled
+	s.EnvCheckStrict = o.EnvCheckStrict
+	s.MessageRetentionDays = o.MessageRetentionDays
+	s.MaxMessagesPerConversation = o.MaxMessagesPerConversation
 	s.CFApiToken = o.CFApiToken
 	s.CFZoneID = o.CFZoneID
 	s.StatusPublic = o.StatusPublic
@@ -560,6 +632,21 @@ func (s *SecuritySettings) Reload() bool {
 	}
 	if o.EmailIPDailyLimit <= 0 {
 		o.EmailIPDailyLimit = d.EmailIPDailyLimit
+	}
+	if !strings.Contains(string(b), "EnvCheckEnabled") {
+		o.EnvCheckEnabled = d.EnvCheckEnabled
+	}
+	if !strings.Contains(string(b), "EnvCheckStrict") {
+		o.EnvCheckStrict = d.EnvCheckStrict
+	}
+	if !strings.Contains(string(b), "AutoCleanupEnabled") {
+		o.AutoCleanupEnabled = d.AutoCleanupEnabled
+	}
+	if !strings.Contains(string(b), "MessageRetentionDays") {
+		o.MessageRetentionDays = d.MessageRetentionDays
+	}
+	if !strings.Contains(string(b), "MaxMessagesPerConversation") {
+		o.MaxMessagesPerConversation = d.MaxMessagesPerConversation
 	}
 	if o.RegisterMode == "" {
 		o.RegisterMode = "direct"
@@ -1635,7 +1722,11 @@ type LogService struct {
 	warned map[string]bool
 	files  map[string]*logFile
 	// 有界异步队列：请求日志不再同步落盘拖慢聊天接口；队列满时降级同步写，安全日志绝不丢失。
-	queue chan logEntry
+	queue       chan logEntry
+	flushMu     sync.Mutex
+	lastFlush   time.Time
+	chains      map[string]*auditChainState
+	headSavedAt time.Time
 }
 
 func NewLogService(cwd string) *LogService {
@@ -1666,10 +1757,24 @@ func (l *LogService) Flush() {
 	for _, lf := range l.files {
 		_ = lf.f.Sync()
 	}
+	l.saveAuditHeadsLocked(true)
 	l.mu.Unlock()
 }
 
 func (l *LogService) Dir() string { return l.dir }
+
+func (l *LogService) FlushWithin(d time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		defer func() { _ = recover() }()
+		l.Flush()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(d):
+	}
+}
 
 // Close 冲刷队列并关闭所有常驻日志句柄；之后若再写入会按需重新打开文件。
 func (l *LogService) Close() {
@@ -1708,10 +1813,12 @@ func (l *LogService) rotateLocked(name, path string) {
 		_ = lf.f.Close()
 		delete(l.files, name)
 	}
-	// 归档压缩为 .gz，日志体积可降到原来的十分之一左右；压缩失败时退回明文归档，绝不丢日志。
-	archive := path + ".1.gz"
-	_ = os.Remove(archive)
+	_ = os.Remove(path + "." + strconv.Itoa(logMaxShards) + ".gz")
+	for i := logMaxShards - 1; i >= 1; i-- {
+		_ = os.Rename(path+"."+strconv.Itoa(i)+".gz", path+"."+strconv.Itoa(i+1)+".gz")
+	}
 	_ = os.Remove(path + ".1")
+	archive := path + ".1.gz"
 	if err := compressLogFile(path, archive); err != nil {
 		_ = os.Rename(path, path+".1")
 	}
@@ -1746,6 +1853,7 @@ func (l *LogService) writeEntry(e logEntry) {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	b = l.chainAppendLocked(name, b)
 	if l.files == nil {
 		l.files = map[string]*logFile{}
 	}
@@ -1778,12 +1886,92 @@ func (l *LogService) writeEntry(e logEntry) {
 	lf.size += int64(n)
 }
 
+func maskLogValue(key, val string) string {
+	if val == "" {
+		return ""
+	}
+	switch key {
+	case "content", "text", "body", "message", "messages", "password", "passwd",
+		"token", "accesstoken", "refreshtoken", "passtoken", "secret", "cachekey",
+		"authorization", "cookie", "code", "captcha", "registerkey":
+		return "[redacted]"
+	}
+	if key == "ua" || key == "device" {
+		val = strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f {
+				return -1
+			}
+			return r
+		}, val)
+		if len(val) > 200 {
+			return val[:200]
+		}
+		return val
+	}
+	switch key {
+	case "account", "admin", "target", "email", "phone", "user", "wxid":
+	default:
+		return val
+	}
+	if len(val) == 32 && isHexLower(val) {
+		return val
+	}
+	val = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, val)
+	if at := strings.IndexByte(val, '@'); at > 0 {
+		head := val[:at]
+		first := ""
+		if len(head) > 0 {
+			first = head[:1]
+		}
+		return first + "***" + val[at:]
+	}
+	r := []rune(val)
+	if len(r) <= 2 {
+		return "***"
+	}
+	if len(r) <= 6 {
+		return string(r[:1]) + "***" + string(r[len(r)-1])
+	}
+	return string(r[:2]) + "***" + string(r[len(r)-2:])
+}
+
+func safeLogText(s string, max int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+	r := []rune(s)
+	if len(r) > max {
+		return string(r[:max]) + "..."
+	}
+	return s
+}
+
+func isHexLower(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func normalizeLogRecord(rec map[string]any) map[string]any {
 	out := make(map[string]any, len(rec))
 	for k, v := range rec {
 		switch t := v.(type) {
 		case Time:
 			out[k] = t.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
+		case string:
+			out[k] = safeLogText(maskLogValue(strings.ToLower(k), t), 1024)
 		default:
 			out[k] = v
 		}
@@ -1792,16 +1980,26 @@ func normalizeLogRecord(rec map[string]any) map[string]any {
 }
 
 func (l *LogService) Tail(name string, lines int) []string {
-	l.Flush()
+	l.flushRecent(2 * time.Second)
 	path := filepath.Join(l.dir, name+".jsonl")
 	var all []string
 	for _, p := range logArchivePaths(path) {
-		all = append(all, readLogLines(p)...)
-	}
-	if lines < len(all) {
-		all = all[len(all)-lines:]
+		all = append(all, tailLogLines(p, lines)...)
+		if len(all) > lines {
+			all = all[len(all)-lines:]
+		}
 	}
 	return all
+}
+
+func (l *LogService) flushRecent(d time.Duration) {
+	l.flushMu.Lock()
+	defer l.flushMu.Unlock()
+	if time.Since(l.lastFlush) < d {
+		return
+	}
+	l.lastFlush = time.Now()
+	l.Flush()
 }
 
 func (l *LogService) PurgeOlderThan(retention time.Duration) int {

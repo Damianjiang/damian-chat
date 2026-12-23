@@ -31,6 +31,11 @@ try {
   app.mount('#app')
   logMark('Vue 已挂载')
 
+  try {
+    const { scheduleEnvCheck } = await import('@/lib/envGuard')
+    scheduleEnvCheck()
+  } catch {  }
+
   // Vue 挂载成功：隐藏资源加载动画；若当前离线（但靠 UI 缓存才进来），提示网络不可用
   const w = window as unknown as Record<string, ((...a: unknown[]) => void) | undefined>
   try {

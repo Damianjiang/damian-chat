@@ -7,10 +7,8 @@ let memKeyBase: string | null = null
 let cryptoKey: CryptoKey | null = null
 
 export function setCacheKey (base64: string): void {
-  // 同时写入 localStorage：聊天缓存（IndexedDB）本身是持久化的，密钥只存在 sessionStorage
-  // 会在关闭标签/浏览器后丢失，导致 HTTPS 下重新打开页面时缓存无法解密、备份也导不出聊天记录。
   try { sessionStorage.setItem(KEY_STORAGE, base64) } catch {  }
-  try { localStorage.setItem(KEY_STORAGE_LOCAL, base64) } catch {  }
+  try { localStorage.removeItem(KEY_STORAGE_LOCAL) } catch {  }
   if (memKeyBase !== base64) {
     memKeyBase = base64
     cryptoKey = null
@@ -25,19 +23,10 @@ export function clearCacheKey (): void {
 }
 
 function readStoredKey (): string | null {
+  try { localStorage.removeItem(KEY_STORAGE_LOCAL) } catch {  }
   try {
-    const raw = localStorage.getItem(KEY_STORAGE_LOCAL)
-    if (raw) return raw
-  } catch {  }
-  try {
-    const raw = sessionStorage.getItem(KEY_STORAGE)
-    if (raw) {
-      // 旧版本只存了 sessionStorage：迁移到 localStorage，下次重开浏览器仍可用
-      try { localStorage.setItem(KEY_STORAGE_LOCAL, raw) } catch {  }
-      return raw
-    }
-  } catch {  }
-  return null
+    return sessionStorage.getItem(KEY_STORAGE)
+  } catch { return null }
 }
 
 function keyBase64 (): string | null {

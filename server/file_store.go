@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -297,7 +298,10 @@ func (f *FileStore) TrackEntry(m *FileMeta) {
 	f.quotaTrackLocked(m.UploaderId, contentKey(m), m.Size)
 }
 
-func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, kind, scope string) (string, bool, error) {
+var errFileTooLarge = &StorageQuotaExceededError{msg: "文件超过大小限制"}
+var errEmptyFile = errors.New("empty file")
+
+func (f *FileStore) SaveAsync(source io.Reader, maxBytes int64, ext, uploaderId, originalName, kind, scope string) (string, int64, bool, error) {
 	scope = normalizeFileScope(scope)
 	dir := f.scopeDir(scope)
 	_ = os.MkdirAll(dir, 0o700)
@@ -307,18 +311,23 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 	var size int64
 	out, err := os.OpenFile(temp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
-		return "", false, err
+		return "", 0, false, err
 	}
 	buf := make([]byte, 64<<10)
 	for {
 		n, rerr := source.Read(buf)
 		if n > 0 {
-			sha.Write(buf[:n])
 			size += int64(n)
+			if maxBytes > 0 && size > maxBytes {
+				_ = out.Close()
+				tryDelete(temp)
+				return "", 0, false, errFileTooLarge
+			}
+			sha.Write(buf[:n])
 			if _, werr := out.Write(buf[:n]); werr != nil {
 				_ = out.Close()
 				tryDelete(temp)
-				return "", false, werr
+				return "", 0, false, werr
 			}
 		}
 		if rerr == io.EOF {
@@ -327,10 +336,14 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 		if rerr != nil {
 			_ = out.Close()
 			tryDelete(temp)
-			return "", false, rerr
+			return "", 0, false, rerr
 		}
 	}
 	_ = out.Close()
+	if size == 0 {
+		tryDelete(temp)
+		return "", 0, false, errEmptyFile
+	}
 	sum := hex.EncodeToString(sha.Sum(nil))
 
 	f.app.Store.Lock()
@@ -338,7 +351,7 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 		if _, alive := f.app.Store.Files[existing.Id]; alive && fileExists(existing.Path) {
 			f.app.Store.Unlock()
 			tryDelete(temp)
-			return existing.Id, true, nil
+			return existing.Id, size, true, nil
 		}
 	}
 
@@ -350,7 +363,7 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 		f.app.Store.Unlock()
 		tryDelete(final)
 		tryDelete(temp)
-		return "", false, &StorageQuotaExceededError{msg: "存储空间已用完（用户配额 " +
+		return "", 0, false, &StorageQuotaExceededError{msg: "存储空间已用完（用户配额 " +
 			strconv.FormatInt(f.Config.MaxUserBytes/1024/1024/1024, 10) + "GB / 全站 " +
 			strconv.FormatInt(f.Config.MaxTotalBytes/1024/1024/1024, 10) + "GB），请清理后重试"}
 	}
@@ -374,10 +387,10 @@ func (f *FileStore) SaveAsync(source io.Reader, ext, uploaderId, originalName, k
 
 	if err := os.Rename(temp, final); err != nil {
 		tryDelete(temp)
-		return "", false, err
+		return "", 0, false, err
 	}
 	f.PersistFiles()
-	return id, false, nil
+	return id, size, false, nil
 }
 
 func (f *FileStore) CleanupExpired() int {

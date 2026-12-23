@@ -42,6 +42,20 @@ const form = reactive<SecurityForm>({
   hasPass: false,
   siteName: '大面聊天',
   emailIpDailyLimit: 5,
+  enableRegistration: true,
+  enableMoments: true,
+  enableFileTransfer: true,
+  enableVoice: true,
+  enableGroups: true,
+  enableFriendAdd: true,
+  enableFavorites: true,
+  enableProfileEdit: true,
+  maxDevicesPerUser: 5,
+  autoCleanupEnabled: true,
+  envCheckEnabled: true,
+  envCheckStrict: false,
+  messageRetentionDays: 7,
+  maxMessagesPerConversation: 0,
   hasCfToken: false,
   cfZoneId: '',
   cfConfigured: false,
@@ -77,6 +91,17 @@ async function sendTest (): Promise<void> {
 }
 
 const fwBytesMb = ref(1)
+
+const featureSwitches = [
+  { key: 'enableRegistration', label: 'security.feature.enableRegistration', hint: 'security.feature.enableRegistrationHint' },
+  { key: 'enableMoments', label: 'security.feature.enableMoments', hint: 'security.feature.enableMomentsHint' },
+  { key: 'enableFileTransfer', label: 'security.feature.enableFileTransfer', hint: 'security.feature.enableFileTransferHint' },
+  { key: 'enableVoice', label: 'security.feature.enableVoice', hint: 'security.feature.enableVoiceHint' },
+  { key: 'enableGroups', label: 'security.feature.enableGroups', hint: 'security.feature.enableGroupsHint' },
+  { key: 'enableFriendAdd', label: 'security.feature.enableFriendAdd', hint: 'security.feature.enableFriendAddHint' },
+  { key: 'enableFavorites', label: 'security.feature.enableFavorites', hint: 'security.feature.enableFavoritesHint' },
+  { key: 'enableProfileEdit', label: 'security.feature.enableProfileEdit', hint: 'security.feature.enableProfileEditHint' },
+] as const
 
 const registerModeItems = localizedOptions('security.registerMode', ['direct', 'email'])
 const challengeModeItems = localizedOptions('security.challengeMode', ['both', 'slider', 'captcha', 'off'])
@@ -154,6 +179,20 @@ function serialize (): string {
     statusShowNetwork: form.statusShowNetwork,
     statusShowRuntime: form.statusShowRuntime,
     statusShowCF: form.statusShowCF,
+    enableRegistration: form.enableRegistration,
+    enableMoments: form.enableMoments,
+    enableFileTransfer: form.enableFileTransfer,
+    enableVoice: form.enableVoice,
+    enableGroups: form.enableGroups,
+    enableFriendAdd: form.enableFriendAdd,
+    enableFavorites: form.enableFavorites,
+    enableProfileEdit: form.enableProfileEdit,
+    maxDevicesPerUser: Number(form.maxDevicesPerUser),
+    autoCleanupEnabled: form.autoCleanupEnabled,
+    envCheckEnabled: form.envCheckEnabled,
+    envCheckStrict: form.envCheckStrict,
+    messageRetentionDays: Number(form.messageRetentionDays),
+    maxMessagesPerConversation: Number(form.maxMessagesPerConversation),
   })
 }
 
@@ -235,6 +274,20 @@ async function save (): Promise<boolean> {
       statusShowNetwork: form.statusShowNetwork,
       statusShowRuntime: form.statusShowRuntime,
       statusShowCF: form.statusShowCF,
+      enableRegistration: form.enableRegistration,
+      enableMoments: form.enableMoments,
+      enableFileTransfer: form.enableFileTransfer,
+      enableVoice: form.enableVoice,
+      enableGroups: form.enableGroups,
+      enableFriendAdd: form.enableFriendAdd,
+      enableFavorites: form.enableFavorites,
+      enableProfileEdit: form.enableProfileEdit,
+      maxDevicesPerUser: Number(form.maxDevicesPerUser),
+      autoCleanupEnabled: form.autoCleanupEnabled,
+      envCheckEnabled: form.envCheckEnabled,
+      envCheckStrict: form.envCheckStrict,
+      messageRetentionDays: Number(form.messageRetentionDays),
+      maxMessagesPerConversation: Number(form.maxMessagesPerConversation),
     }
     if (clearCfToken.value) {
       payload.clearCfApiToken = true
@@ -479,6 +532,83 @@ onMounted(() => { void load() })
               <v-switch v-model="form.statusShowRuntime" color="primary" :disabled="!form.statusPublic" :label="t('security.statusShowRuntime')" hide-details />
             </v-col>
           </v-row>
+        </v-card-text>
+      </v-card>
+
+      <v-card variant="flat" class="mb-4">
+        <v-card-title class="text-subtitle-1 font-weight-medium">{{ t('security.group.features') }}</v-card-title>
+        <v-card-text>
+          <div class="text-body-2 text-medium-emphasis mb-3">{{ t('security.featuresHint') }}</div>
+          <v-row dense>
+            <v-col v-for="item in featureSwitches" :key="item.key" cols="12" sm="6" md="4">
+              <v-switch
+                v-model="form[item.key]"
+                color="primary"
+                :label="t(item.label)"
+                :messages="t(item.hint)"
+                hide-details="auto"
+              />
+            </v-col>
+          </v-row>
+          <v-alert v-if="!form.enableFileTransfer && form.enableVoice" class="mt-3" density="compact" type="warning" variant="tonal">
+            {{ t('security.features.voiceNeedsFiles') }}
+          </v-alert>
+          <v-row dense class="mt-2">
+            <v-col cols="12" md="4">
+              <v-text-field
+                v-model.number="form.maxDevicesPerUser"
+                type="number"
+                :label="t('security.maxDevicesPerUser')"
+                :hint="t('security.maxDevicesPerUserHint')"
+                persistent-hint
+                min="1"
+                max="50"
+              />
+            </v-col>
+          </v-row>
+          <v-divider class="my-4" />
+          <div class="text-subtitle-2 mb-2">{{ t('security.env.section') }}</div>
+          <v-row dense>
+            <v-col cols="12" sm="6">
+              <v-switch v-model="form.envCheckEnabled" color="primary" density="compact" hide-details :label="t('security.env.enable')" />
+            </v-col>
+            <v-col cols="12" sm="6">
+              <v-switch v-model="form.envCheckStrict" color="warning" density="compact" hide-details :disabled="!form.envCheckEnabled" :label="t('security.env.strict')" />
+            </v-col>
+          </v-row>
+          <v-alert class="mt-2" density="compact" type="info" variant="tonal" :text="t('security.env.hint')" />
+          <v-divider class="my-4" />
+          <div class="text-subtitle-2 mb-2">{{ t('security.cleanup.section') }}</div>
+          <v-row dense>
+            <v-col cols="12" sm="6">
+              <v-switch v-model="form.autoCleanupEnabled" color="primary" density="compact" hide-details :label="t('security.cleanup.auto')" />
+            </v-col>
+            <v-col cols="12" sm="6" md="4">
+              <v-text-field
+                v-model.number="form.messageRetentionDays"
+                type="number"
+                :label="t('security.cleanup.days')"
+                :hint="t('security.cleanup.daysHint')"
+                persistent-hint
+                min="0"
+                max="3650"
+                :disabled="!form.autoCleanupEnabled"
+              />
+            </v-col>
+            <v-col cols="12" sm="6" md="4">
+              <v-text-field
+                v-model.number="form.maxMessagesPerConversation"
+                type="number"
+                :label="t('security.cleanup.maxPerConv')"
+                :hint="t('security.cleanup.maxPerConvHint')"
+                persistent-hint
+                min="0"
+                max="100000"
+                :disabled="!form.autoCleanupEnabled"
+              />
+            </v-col>
+          </v-row>
+          <v-alert class="mt-2" density="compact" type="info" variant="tonal" :text="t('security.cleanup.note')" />
         </v-card-text>
       </v-card>
 

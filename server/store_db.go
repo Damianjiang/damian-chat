@@ -26,7 +26,19 @@ type dbRow struct {
 }
 
 type dbSnapshot struct {
-	rows map[string]map[string]dbRow
+	rows    map[string]map[string]dbRow
+	removes map[string]bool
+	requeue *msgPending
+}
+
+type msgPending struct {
+	upsert map[string]*Message
+	remove map[string]bool
+}
+
+type dbPayloadCache struct {
+	plain  []byte
+	sealed []byte
 }
 
 type dbTableDef struct {
@@ -84,7 +96,7 @@ func buildDBTableDefs() []*dbTableDef {
 }
 
 func newDBSnapshot() *dbSnapshot {
-	s := &dbSnapshot{rows: make(map[string]map[string]dbRow, len(dbTableDefs))}
+	s := &dbSnapshot{rows: make(map[string]map[string]dbRow, len(dbTableDefs)), removes: map[string]bool{}}
 	for _, td := range dbTableDefs {
 		s.rows[td.name] = make(map[string]dbRow)
 	}
@@ -523,8 +535,14 @@ func (s *DataStore) applyLegacySnapshot(snap *StoreSnapshot) bool {
 			s.Files[f.Id] = f
 		}
 	}
+	if s.msgUpsert == nil {
+		s.msgUpsert = map[string]*Message{}
+	}
 	for _, m := range s.Messages {
 		s.MsgIndexAdd(m)
+		if m != nil && m.Id != "" {
+			s.msgUpsert[m.Id] = m
+		}
 	}
 	return changed
 }
@@ -544,6 +562,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 		if err := rows.Scan(&id, &wxID, &payload); err != nil {
 			rows.Close()
 			return false, err
+		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("users", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("users: %w", err)
 		}
 		var u User
 		if err := json.Unmarshal(payload, &u); err != nil {
@@ -583,6 +609,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 			rows.Close()
 			return false, err
 		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("contacts", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("contacts: %w", err)
+		}
 		var list []*Contact
 		if err := json.Unmarshal(payload, &list); err != nil {
 			rows.Close()
@@ -610,6 +644,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 		if err := rows.Scan(&id, &payload); err != nil {
 			rows.Close()
 			return false, err
+		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("conversations", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("conversations: %w", err)
 		}
 		var c Conversation
 		if err := json.Unmarshal(payload, &c); err != nil {
@@ -652,6 +694,15 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 			rows.Close()
 			return false, err
 		}
+		rawPayload := payload
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("messages", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("messages: %w", err)
+		}
 		var m Message
 		if err := json.Unmarshal(payload, &m); err != nil {
 			rows.Close()
@@ -665,6 +716,12 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 		}
 		s.Messages = append(s.Messages, &m)
 		s.MsgIndexAdd(&m)
+		if !bytes.HasPrefix(rawPayload, []byte(dbPayloadMagic)) {
+			if s.msgUpsert == nil {
+				s.msgUpsert = map[string]*Message{}
+			}
+			s.msgUpsert[id] = &m
+		}
 		rowsMap["messages"][id] = rowSingle(id, id, []any{convID, createdAt}, payload)
 	}
 	if err := rows.Err(); err != nil {
@@ -683,6 +740,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 		if err := rows.Scan(&id, &payload); err != nil {
 			rows.Close()
 			return false, err
+		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("groups", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("groups: %w", err)
 		}
 		var g Group
 		if err := json.Unmarshal(payload, &g); err != nil {
@@ -714,6 +779,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 			rows.Close()
 			return false, err
 		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("moments", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("moments: %w", err)
+		}
 		var m Moment
 		if err := json.Unmarshal(payload, &m); err != nil {
 			rows.Close()
@@ -744,6 +817,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 			rows.Close()
 			return false, err
 		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("friend_requests", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("friend_requests: %w", err)
+		}
 		var r FriendRequest
 		if err := json.Unmarshal(payload, &r); err != nil {
 			rows.Close()
@@ -773,6 +854,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 			rows.Close()
 			return false, err
 		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("favorites", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("favorites: %w", err)
+		}
 		var f Favorite
 		if err := json.Unmarshal(payload, &f); err != nil {
 			rows.Close()
@@ -801,6 +890,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 			rows.Close()
 			return false, err
 		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("files", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("files: %w", err)
+		}
 		var f FileMeta
 		if err := json.Unmarshal(payload, &f); err != nil {
 			rows.Close()
@@ -828,6 +925,14 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 		if err := rows.Scan(&uid, &sid, &payload); err != nil {
 			rows.Close()
 			return false, err
+		}
+		if !bytes.HasPrefix(payload, []byte(dbPayloadMagic)) {
+			changed = true
+		}
+		payload, err = openDBPayload("login_sessions", payload)
+		if err != nil {
+			rows.Close()
+			return false, fmt.Errorf("login_sessions: %w", err)
 		}
 		var ls LoginSession
 		if err := json.Unmarshal(payload, &ls); err != nil {
@@ -877,7 +982,11 @@ func (s *DataStore) buildDBSnapshotLocked() (*dbSnapshot, uint64, error) {
 		if err != nil {
 			return err
 		}
-		r[table][key] = row(b)
+		enc, err := s.cachedSealLocked(table, key, b)
+		if err != nil {
+			return err
+		}
+		r[table][key] = row(enc)
 		return nil
 	}
 	for _, u := range s.Users {
@@ -910,24 +1019,25 @@ func (s *DataStore) buildDBSnapshotLocked() (*dbSnapshot, uint64, error) {
 			return nil, 0, err
 		}
 	}
-	for _, m := range s.Messages {
-		if m == nil || m.Id == "" {
+	for id, m := range s.msgUpsert {
+		if m == nil || id == "" {
 			continue
 		}
 		argsExtra := []any{m.ConversationId, dbTime(m.CreatedAt)}
-		if len(m.cachedPayload) > 0 && m.cachedRecalled == m.Recalled && m.cachedContent == m.Content {
-			r["messages"][m.Id] = rowSingle(m.Id, m.Id, argsExtra, m.cachedPayload)
-			continue
-		}
 		b, err := json.Marshal(m)
 		if err != nil {
 			return nil, 0, err
 		}
-		m.cachedPayload = b
-		m.cachedRecalled = m.Recalled
-		m.cachedContent = m.Content
-		r["messages"][m.Id] = rowSingle(m.Id, m.Id, argsExtra, b)
+		enc, err := sealDBPayload("messages", b)
+		if err != nil {
+			return nil, 0, err
+		}
+		r["messages"][id] = rowSingle(id, id, argsExtra, enc)
 	}
+	snap.removes = s.msgRemove
+	snap.requeue = &msgPending{upsert: s.msgUpsert, remove: s.msgRemove}
+	s.msgUpsert = map[string]*Message{}
+	s.msgRemove = map[string]bool{}
 	for _, g := range s.Groups {
 		if g == nil || g.Id == "" {
 			continue
@@ -999,7 +1109,7 @@ func (s *DataStore) flushDBSnapshot(snap *dbSnapshot, version uint64) error {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
 	if s.closed || s.db == nil {
-		return nil
+		return errors.New("数据库已关闭")
 	}
 	if version != 0 && version < s.savedSeq {
 		return nil
@@ -1015,6 +1125,15 @@ func (s *DataStore) flushDBSnapshot(snap *dbSnapshot, version uint64) error {
 	var ops []dbOp
 	for _, td := range dbTableDefs {
 		cur := snap.rows[td.name]
+		if td.name == "messages" {
+			for _, row := range cur {
+				ops = append(ops, dbOp{td: td, upsert: true, row: row})
+			}
+			for key := range snap.removes {
+				ops = append(ops, dbOp{td: td, upsert: false, row: dbRow{key: key, pkArgs: []any{key}}})
+			}
+			continue
+		}
 		prev := s.savedRows.rows[td.name]
 		for key, row := range cur {
 			old, ok := prev[key]
@@ -1106,6 +1225,7 @@ func (s *DataStore) SaveNow() {
 	}
 	if err := s.flushDBSnapshot(snap, ver); err != nil {
 		fmt.Fprintf(os.Stderr, "[DataStore] 严重：数据库写入失败（%v），本次变更未持久化，将在下次保存时重试\n", err)
+		s.requeueMsgPending(snap.requeue)
 	}
 }
 
@@ -1120,6 +1240,7 @@ func (s *DataStore) saveNowLocked() {
 	}
 	if err := s.flushDBSnapshot(snap, ver); err != nil {
 		fmt.Fprintf(os.Stderr, "[DataStore] 严重：数据库写入失败（%v），本次变更未持久化，将在下次保存时重试\n", err)
+		s.requeueMsgPendingLocked(snap.requeue)
 	}
 }
 
