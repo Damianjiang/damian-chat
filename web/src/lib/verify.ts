@@ -14,6 +14,16 @@ export interface VerifyDialogExpose {
   fail: (msg: string) => void
 }
 
+let humanVerifyEnabled = true
+
+export function setHumanVerifyEnabled (enabled: boolean): void {
+  humanVerifyEnabled = !!enabled
+}
+
+export function isHumanVerifyEnabled (): boolean {
+  return humanVerifyEnabled
+}
+
 /** 从服务端错误响应中提取应使用的验证方式（缺省返回 null） */
 export function challengeFromError (error: any): ChallengeMode | null {
   const c = error?.response?.data?.challenge
@@ -23,5 +33,7 @@ export function challengeFromError (error: any): ChallengeMode | null {
 /** 服务端是否明确要求人机验证（兼容 needCaptcha / needSlider / challenge 字段） */
 export function needsHumanVerify (error: any): boolean {
   const d = error?.response?.data
-  return !!(d && (d.needCaptcha || d.needSlider || d.challenge === 'slider' || d.challenge === 'captcha'))
+  const required = !!(d && (d.needCaptcha || d.needSlider || d.challenge === 'slider' || d.challenge === 'captcha'))
+  if (required) setHumanVerifyEnabled(true)
+  return required
 }

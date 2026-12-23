@@ -113,10 +113,26 @@ func writeFileAtomic(path string, data []byte) error {
 	return err
 }
 
+const (
+	ChallengeModeBoth    = "both"
+	ChallengeModeSlider  = "slider"
+	ChallengeModeCaptcha = "captcha"
+	ChallengeModeOff     = "off"
+)
+
+func isValidChallengeMode(s string) bool {
+	switch s {
+	case ChallengeModeBoth, ChallengeModeSlider, ChallengeModeCaptcha, ChallengeModeOff:
+		return true
+	}
+	return false
+}
+
 type SecuritySettings struct {
 	mu sync.Mutex
 
 	RegisterKey            string
+	ChallengeMode          string
 	EnableCaptcha          bool
 	EnableSlider           bool
 	MaxLoginAttempts       int
@@ -160,6 +176,7 @@ type SecuritySettings struct {
 func defaultSecurity() *SecuritySettings {
 	return &SecuritySettings{
 		RegisterKey:            "",
+		ChallengeMode:          ChallengeModeBoth,
 		EnableCaptcha:          true,
 		EnableSlider:           true,
 		MaxLoginAttempts:       5,
@@ -225,6 +242,9 @@ func LoadSecuritySettings() *SecuritySettings {
 		if b, err := os.ReadFile(fp); err == nil {
 			s := defaultSecurity()
 			if err := json.Unmarshal(b, s); err == nil {
+				if !strings.Contains(string(b), "ChallengeMode") && !strings.Contains(string(b), "challengeMode") {
+					s.ChallengeMode = ""
+				}
 				s.Normalized()
 				return s
 			} else {
@@ -251,9 +271,18 @@ func (s *SecuritySettings) Normalized() {
 }
 
 func (s *SecuritySettings) normalizeInPlace() {
-	// 人机验证为强制安全项：无论旧配置文件/接口填什么，服务端始终强制开启，禁止通过关闭开关绕过。
-	s.EnableCaptcha = true
-	s.EnableSlider = true
+	if !isValidChallengeMode(s.ChallengeMode) {
+		switch {
+		case s.ChallengeMode == "" && s.EnableSlider && !s.EnableCaptcha:
+			s.ChallengeMode = ChallengeModeSlider
+		case s.ChallengeMode == "" && s.EnableCaptcha && !s.EnableSlider:
+			s.ChallengeMode = ChallengeModeCaptcha
+		default:
+			s.ChallengeMode = ChallengeModeBoth
+		}
+	}
+	s.EnableSlider = s.ChallengeMode == ChallengeModeBoth || s.ChallengeMode == ChallengeModeSlider
+	s.EnableCaptcha = s.ChallengeMode == ChallengeModeBoth || s.ChallengeMode == ChallengeModeCaptcha
 
 	if s.MaxLoginAttempts <= 0 {
 		s.MaxLoginAttempts = 5
@@ -353,6 +382,7 @@ func (s *SecuritySettings) StatusVisibility() StatusVisibility {
 func (s *SecuritySettings) editCopy() *SecuritySettings {
 	return &SecuritySettings{
 		RegisterKey:            s.RegisterKey,
+		ChallengeMode:          s.ChallengeMode,
 		EnableCaptcha:          s.EnableCaptcha,
 		EnableSlider:           s.EnableSlider,
 		MaxLoginAttempts:       s.MaxLoginAttempts,
@@ -427,9 +457,9 @@ func (s *SecuritySettings) ApplyFrom(o *SecuritySettings) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.RegisterKey = o.RegisterKey
-	// 强制开启，防止热重载被 false 覆盖
-	s.EnableCaptcha = true
-	s.EnableSlider = true
+	s.ChallengeMode = o.ChallengeMode
+	s.EnableCaptcha = o.EnableCaptcha
+	s.EnableSlider = o.EnableSlider
 	s.MaxLoginAttempts = o.MaxLoginAttempts
 	s.LockoutMinutes = o.LockoutMinutes
 	s.AuthPerMinute = o.AuthPerMinute
@@ -485,6 +515,9 @@ func (s *SecuritySettings) Reload() bool {
 	}
 	if !strings.Contains(string(b), "EnableSlider") {
 		o.EnableSlider = d.EnableSlider
+	}
+	if !strings.Contains(string(b), "ChallengeMode") && !strings.Contains(string(b), "challengeMode") {
+		o.ChallengeMode = ""
 	}
 	if !strings.Contains(string(b), "SmtpSsl") {
 		o.SmtpSsl = d.SmtpSsl

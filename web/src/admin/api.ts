@@ -213,6 +213,7 @@ export interface SmtpProvider {
 
 export interface SecurityConfig {
   hasRegisterKey: boolean
+  challengeMode: string
   enableCaptcha: boolean
   enableSlider: boolean
   maxLoginAttempts: number

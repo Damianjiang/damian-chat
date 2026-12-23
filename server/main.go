@@ -132,6 +132,7 @@ func main() {
 	h = mwRequestLogger(app, h)
 	h = mwUserInvalidation(app, h)
 	h = mwApiRateLimit(app, h)
+	h = mwStatusRateLimit(app, h)
 	h = app.authMiddleware(h)
 	h = mwAuthRateLimit(app, h)
 	h = mwReplayProtect(app, h)

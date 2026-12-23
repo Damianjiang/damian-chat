@@ -94,7 +94,7 @@
         </v-btn>
       </div>
 
-      <div v-for="group in grouped" :key="group.key" class="mb-4 wx-about-group">
+      <div v-for="group in visibleGroups" :key="group.key" class="mb-4 wx-about-group">
         <div class="d-flex align-center ga-2 mb-2">
           <v-icon :icon="group.icon" size="18" />
           <span class="text-subtitle-2 font-weight-medium">{{ t(`about.group.${group.key}`) }}</span>
@@ -145,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
   import { useRouter } from 'vue-router'
   import readmeRaw from 'virtual:readme'
   import { api, getAccessToken } from '@/lib/api'
@@ -181,6 +181,27 @@
   ]
   const grouped = groupDefs.map(g => ({ ...g, items: componentsByGroup(g.key) }))
 
+  const INITIAL_ITEMS = 8
+  const visibleCount = ref(INITIAL_ITEMS)
+  const allVisible = computed(() => visibleCount.value >= OSS_COMPONENTS.length)
+  const visibleGroups = computed(() => {
+    let left = visibleCount.value
+    const out: typeof grouped = []
+    for (const g of grouped) {
+      if (left <= 0) break
+      const items = g.items.slice(0, left)
+      out.push({ ...g, items })
+      left -= items.length
+    }
+    return out
+  })
+  let fillTimer: number | undefined
+  function fillRest (): void {
+    if (allVisible.value) return
+    visibleCount.value = Math.min(OSS_COMPONENTS.length, visibleCount.value + INITIAL_ITEMS)
+    if (!allVisible.value) fillTimer = window.setTimeout(fillRest, 60)
+  }
+
   const expanded = ref<Set<string>>(new Set())
   const allExpanded = computed(() => expanded.value.size === OSS_COMPONENTS.length)
   function isExpanded (id: string): boolean {
@@ -193,7 +214,16 @@
     expanded.value = next
   }
   function toggleAll () {
-    expanded.value = allExpanded.value ? new Set() : new Set(OSS_COMPONENTS.map(c => c.id))
+    if (allExpanded.value) {
+      expanded.value = new Set()
+      return
+    }
+    if (fillTimer !== undefined) {
+      clearTimeout(fillTimer)
+      fillTimer = undefined
+    }
+    visibleCount.value = OSS_COMPONENTS.length
+    expanded.value = new Set(OSS_COMPONENTS.map(c => c.id))
   }
 
   const readmeHtml = computed(() => {
@@ -216,11 +246,15 @@
     else router.replace({ name: 'login' })
   }
 
-  onMounted(async () => {
-    try {
-      const res = await api.get('/auth/policy')
-      if (res.data?.siteName) setSiteName(res.data.siteName)
-    } catch {  }
+  onMounted(() => {
+    fillTimer = window.setTimeout(fillRest, 120)
+    void api.get('/auth/policy', { timeout: 5000 })
+      .then(res => { if (res.data?.siteName) setSiteName(res.data.siteName) })
+      .catch(() => {})
+  })
+
+  onBeforeUnmount(() => {
+    if (fillTimer !== undefined) clearTimeout(fillTimer)
   })
 </script>
 

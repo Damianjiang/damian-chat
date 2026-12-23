@@ -8,17 +8,27 @@ import (
 const (
 	challengeSlider  = "slider"
 	challengeCaptcha = "captcha"
+	challengeNone    = "none"
 )
 
-// challengeModeFor 决定本次请求使用哪种人机验证方式：
-//   - 正常浏览器环境：滑块弹窗（一次性 passToken，绑定 IP，服务端校验拖动轨迹）；
-//   - 环境异常：图形验证码（请求指纹不像真实浏览器、近期失败次数过多、滑块已被锁定）。
 //
 // 环境异常判定全部在服务端完成，前端只根据 /api/auth/policy 返回的 challenge 字段渲染对应 UI；
 // 验证接口始终按当前模式强制校验，不信任前端自报的模式。
 func (a *App) challengeModeFor(r *http.Request) string {
 	if a == nil || r == nil {
 		return challengeSlider
+	}
+	mode := ""
+	if a.Sec != nil {
+		mode = a.Sec.ChallengeMode
+	}
+	switch mode {
+	case ChallengeModeOff:
+		return challengeNone
+	case ChallengeModeSlider:
+		return challengeSlider
+	case ChallengeModeCaptcha:
+		return challengeCaptcha
 	}
 	// 1) 请求指纹异常：无头/自动化 UA，或同时缺少 Accept-Language 与 Sec-Fetch-* 头（真实浏览器同源请求必带）
 	ua := strings.ToLower(r.Header.Get("User-Agent"))
@@ -51,9 +61,11 @@ type humanCheckResult struct {
 	Reason string
 }
 
-// verifyHuman 按当前挑战模式校验人机验证：正常模式只认滑块 passToken，异常模式只认图形验证码。
 func (a *App) verifyHuman(r *http.Request, captchaId, captcha, passToken, ip string) humanCheckResult {
 	mode := a.challengeModeFor(r)
+	if mode == challengeNone {
+		return humanCheckResult{Mode: mode, Passed: true}
+	}
 	if mode == challengeCaptcha {
 		if strings.TrimSpace(captcha) == "" {
 			return humanCheckResult{Mode: mode, Msg: "请先完成图形验证码验证", Reason: "captcha-missing"}
@@ -79,13 +91,13 @@ func (a *App) verifyHuman(r *http.Request, captchaId, captcha, passToken, ip str
 // failChallenge 返回错误并在响应里附带当前要求的验证方式，前端据此弹出滑块或图形验证码弹窗。
 // needCaptcha 兼容旧前端字段（含义：需要完成人机验证）；needSlider 仅在滑块模式为 true。
 func failChallenge(w http.ResponseWriter, status int, msg, challenge string) {
-	if challenge != challengeCaptcha {
+	if challenge != challengeCaptcha && challenge != challengeNone {
 		challenge = challengeSlider
 	}
 	writeJSON(w, status, map[string]any{
 		"error":       localizeMessage(writerLang(w), msg),
 		"challenge":   challenge,
-		"needCaptcha": true,
+		"needCaptcha": challenge != challengeNone,
 		"needSlider":  challenge == challengeSlider,
 	})
 }

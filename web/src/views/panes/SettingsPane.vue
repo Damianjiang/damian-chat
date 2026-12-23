@@ -138,7 +138,7 @@
             <v-icon icon="mdi-chevron-right" size="small" />
           </template>
         </v-list-item>
-        <v-list-item @click="openAbout">
+        <v-list-item @click="openAbout" @pointerenter="prefetchAbout">
           <v-list-item-title>{{ t('settings.about') }}</v-list-item-title>
 
           <template #append>
@@ -609,7 +609,7 @@
   import { checkForUpdate, formatBuild, RUNNING_VERSION, updateState } from '@/lib/updater'
   import { APP_VERSION } from '@/lib/version'
   import VerifyDialog from '@/components/VerifyDialog.vue'
-  import { challengeFromError, needsHumanVerify, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
+  import { challengeFromError, needsHumanVerify, setHumanVerifyEnabled, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
   import LocalBackupDialog from '@/components/LocalBackupDialog.vue'
     import { useAuthStore } from '@/stores/auth'
   import { useContactsStore } from '@/stores/contacts'
@@ -689,7 +689,7 @@
     pwdPassToken.value = token
     pwdCaptcha = null
     void (async () => {
-      await sleep(1500)
+      if (token) await sleep(1500)
       await submitPassword()
     })()
   }
@@ -949,7 +949,7 @@
     wxidCaptcha = null
     void (async () => {
       try {
-        await sleep(1500)
+        if (token) await sleep(1500)
         await changeWxId()
       } finally {
         wxidReplaying.value = false
@@ -1116,8 +1116,7 @@
     emailCodeSending.value = true
     emailCaptcha = null
     void (async () => {
-      // 服务端滑块票据签发后有 1.2 秒冷静期，稍等再消费
-      await sleep(1300)
+      if (token) await sleep(1300)
       await sendBindEmailCodeWithHuman(token)
     })()
   }
@@ -1277,7 +1276,12 @@
     }
   }
 
+  function prefetchAbout () {
+    void import('@/views/AboutView.vue').catch(() => {})
+  }
+
   function openAbout () {
+    prefetchAbout()
     void checkForUpdate(false)
     router.push({ name: 'about' })
   }
@@ -1311,7 +1315,9 @@
     void loadBlockedCount()
     api.get('/auth/policy').then(res => {
       statusEnabled.value = !!res.data?.statusEnabled
+      setHumanVerifyEnabled(res.data?.challenge !== 'none' && !!(res.data?.slider || res.data?.captcha))
     }).catch(() => {})
+    window.setTimeout(prefetchAbout, 350)
     try {
       const saved = JSON.parse(localStorage.getItem('wx_notify') ?? 'null')
       if (saved) Object.assign(notify, saved)

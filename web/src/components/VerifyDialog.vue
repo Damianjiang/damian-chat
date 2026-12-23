@@ -90,7 +90,7 @@
   import dragVerifyImgChip from '@/components/vendor/dragVerifyImgChip.vue'
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
-  import type { CaptchaPayload, ChallengeMode, VerifyDialogExpose } from '@/lib/verify'
+  import { isHumanVerifyEnabled, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
 
   const emit = defineEmits<{
     (e: 'success', passToken: string): void
@@ -192,6 +192,13 @@
   }
 
   async function open (nextMode: ChallengeMode = 'slider', message = ''): Promise<void> {
+    if (!isHumanVerifyEnabled()) {
+      visible.value = false
+      err.value = ''
+      unlockScroll()
+      emit('success', '')
+      return
+    }
     mode.value = nextMode === 'captcha' ? 'captcha' : 'slider'
     err.value = ''
     visible.value = true

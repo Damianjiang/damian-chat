@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed } from 'vue'
+  import { computed, onBeforeUnmount, ref } from 'vue'
 
   export interface TrendSeries {
     name: string
@@ -92,11 +92,50 @@
     return bottom - r * (bottom - PAD_TOP)
   }))
 
+  const ticks = computed(() => [
+    { r: 1, label: props.format(maxValue.value), top: PAD_TOP },
+    ...[0.75, 0.5, 0.25, 0].map(r => ({
+      r,
+      label: props.format(maxValue.value * r),
+      top: H.value - PAD_BOTTOM - r * (H.value - PAD_BOTTOM - PAD_TOP),
+    })),
+  ])
+
   const hasData = computed(() => props.series.some(s => s.values.length > 0))
+
+  const tip = ref<{ label: string; left: number; top: number } | null>(null)
+  let tipTimer: ReturnType<typeof setTimeout> | undefined
+
+  function onChartClick (e: MouseEvent): void {
+    const svg = e.currentTarget as SVGSVGElement
+    const rect = svg.getBoundingClientRect()
+    if (!rect.width || !hasData.value) return
+    const vx = ((e.clientX - rect.left) / rect.width) * W
+    const n = Math.max(0, ...props.series.map(s => Math.ceil(s.values.length / step.value)))
+    if (n <= 0) return
+    const ratio = Math.max(0, Math.min(1, (vx - PAD_X) / (W - 2 * PAD_X)))
+    const idx = Math.round(ratio * (n - 1))
+    const src = idx * step.value
+    const parts = props.series.map(s => `${s.name} ${props.format(Number(s.values[src] ?? 0))}`)
+    const time = props.labels[src] ?? ''
+    const ys = props.series.map(s => yAt(Number(s.values[src] ?? 0)))
+    tip.value = {
+      label: `${time ? time + ' · ' : ''}${parts.join(' · ')}`,
+      left: (xAt(idx, n) / W) * 100,
+      top: Math.max(0, Math.min(...ys) - 10),
+    }
+    if (tipTimer) clearTimeout(tipTimer)
+    tipTimer = setTimeout(() => { tip.value = null }, 4000)
+  }
+
+  onBeforeUnmount(() => { if (tipTimer) clearTimeout(tipTimer) })
 </script>
 
 <template>
   <div class="wx-trend-chart" :style="{ height: H + 'px' }">
+    <div v-if="hasData" class="wx-trend-ticks" aria-hidden="true">
+      <span v-for="(tk, i) in ticks" :key="i" :style="{ top: tk.top + 'px' }">{{ tk.label }}</span>
+    </div>
     <svg
       v-if="hasData"
       class="wx-trend-chart-svg"
@@ -104,6 +143,7 @@
       preserveAspectRatio="none"
       role="img"
       :aria-label="series.map(s => s.name).join(' / ')"
+      @click="onChartClick"
     >
       <line
         v-for="(y, i) in gridY"
@@ -121,6 +161,13 @@
       </template>
     </svg>
     <div v-else class="wx-trend-empty text-caption text-medium-emphasis">{{ emptyText }}</div>
+    <div
+      v-if="tip"
+      class="wx-trend-tip text-caption"
+      :style="{ left: tip.left + '%', top: tip.top + 'px' }"
+      role="status"
+      @click="tip = null"
+    >{{ tip.label }}</div>
     <div v-if="sampledLabels.length > 1" class="wx-trend-labels text-caption text-medium-emphasis">
       <span v-for="(l, i) in [sampledLabels[0], sampledLabels[Math.floor(sampledLabels.length / 2)], sampledLabels[sampledLabels.length - 1]]" :key="i">{{ l }}</span>
     </div>
@@ -136,4 +183,16 @@
   .wx-trend-dot { opacity: .85; }
   .wx-trend-empty { display: flex; align-items: center; justify-content: center; height: calc(100% - 14px); }
   .wx-trend-labels { display: flex; justify-content: space-between; height: 14px; line-height: 14px; }
+  .wx-trend-ticks { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+  .wx-trend-ticks span {
+    position: absolute; left: 2px; transform: translateY(-50%);
+    font-size: 10px; line-height: 1; opacity: .65; white-space: nowrap;
+    background: rgba(var(--v-theme-surface), .72); border-radius: 3px; padding: 1px 3px;
+  }
+  .wx-trend-tip {
+    position: absolute; z-index: 2; transform: translate(-50%, -100%);
+    max-width: 90%; padding: 5px 9px; border-radius: 6px;
+    background: rgba(var(--v-theme-surface), .96); box-shadow: 0 2px 10px rgba(0,0,0,.18);
+    white-space: normal; word-break: break-word; cursor: pointer; pointer-events: auto;
+  }
 </style>

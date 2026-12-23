@@ -18,6 +18,7 @@ interface SecurityForm extends Omit<SecurityConfig, 'smtpProviders'> {
 
 const form = reactive<SecurityForm>({
   hasRegisterKey: false,
+  challengeMode: 'both',
   enableCaptcha: true,
   enableSlider: true,
   maxLoginAttempts: 5,
@@ -78,6 +79,7 @@ async function sendTest (): Promise<void> {
 const fwBytesMb = ref(1)
 
 const registerModeItems = localizedOptions('security.registerMode', ['direct', 'email'])
+const challengeModeItems = localizedOptions('security.challengeMode', ['both', 'slider', 'captcha', 'off'])
 
 const providers = ref<SmtpProvider[]>([])
 const providerId = ref('auto')
@@ -117,6 +119,7 @@ const snapshot = ref('')
 
 function serialize (): string {
   return JSON.stringify({
+    challengeMode: form.challengeMode,
     registerKey: registerKey.value.trim(),
     clearRegisterKey: clearRegisterKey.value,
     maxLoginAttempts: Number(form.maxLoginAttempts),
@@ -166,8 +169,7 @@ function syncForm (cfg: SecurityConfig): void {
   const { smtpProviders: _providers, ...fields } = cfg
   Object.assign(form, fields)
 
-  form.enableCaptcha = true
-  form.enableSlider = true
+  if (!challengeModeItems.some(i => i.value === form.challengeMode)) form.challengeMode = 'both'
   fwBytesMb.value = Math.max(1, Math.round(cfg.fwBytesPerMinute / 1048576))
   clearPass.value = false
   form.smtpPass = ''
@@ -204,6 +206,7 @@ async function save (): Promise<boolean> {
   saving.value = true
   try {
     const payload: Record<string, unknown> = {
+      challengeMode: form.challengeMode,
       maxLoginAttempts: Number(form.maxLoginAttempts),
       lockoutMinutes: Number(form.lockoutMinutes),
       authPerMinute: Number(form.authPerMinute),
@@ -340,10 +343,18 @@ onMounted(() => { void load() })
               />
             </v-col>
             <v-col cols="12" md="6">
-              <v-switch :model-value="true" disabled :label="t('security.enableCaptcha')" :messages="t('security.forceOnHint')" hide-details="auto" />
+              <v-select
+                v-model="form.challengeMode"
+                :label="t('security.challengeModeLabel')"
+                :items="challengeModeItems"
+                item-title="title"
+                item-value="value"
+                :hint="t('security.challengeModeHint')"
+                persistent-hint
+              />
             </v-col>
-            <v-col cols="12" md="6">
-              <v-switch :model-value="true" disabled :label="t('security.enableSlider')" :messages="t('security.forceOnHint')" hide-details="auto" />
+            <v-col v-if="form.challengeMode === 'off'" cols="12">
+              <v-alert density="compact" type="warning" variant="tonal" :text="t('security.challengeMode.offHint')" />
             </v-col>
             <v-col cols="12" md="6">
               <v-text-field

@@ -493,7 +493,7 @@
     pendingProfileWrite = null
     if (!job) return
     void (async () => {
-      await sleep(1500)
+      if (passToken) await sleep(1500)
       await retryPatch(job, { passToken })
     })()
   }

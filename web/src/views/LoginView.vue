@@ -329,7 +329,7 @@
   import VerifyDialog from '@/components/VerifyDialog.vue'
   import { api } from '@/lib/api'
   import { t } from '@/lib/i18n'
-  import { challengeFromError, needsHumanVerify, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
+  import { challengeFromError, isHumanVerifyEnabled, needsHumanVerify, setHumanVerifyEnabled, type CaptchaPayload, type ChallengeMode, type VerifyDialogExpose } from '@/lib/verify'
   import { resolveDark } from '@/lib/theme'
 import { setSiteName, siteName } from '@/lib/site'
   import { APP_VERSION } from '@/lib/version'
@@ -476,8 +476,9 @@ import { setSiteName, siteName } from '@/lib/site'
   async function loadPolicy () {
     try {
       const res = await api.get('/auth/policy')
-      // 人机验证是服务端强制安全项：前端始终要求完成弹窗验证，不因策略字段降级（防删改前端绕过）
-      challengeMode.value = res.data.challenge === 'captcha' ? 'captcha' : 'slider'
+      const challenge = res.data.challenge
+      setHumanVerifyEnabled(challenge !== 'none' && !!(res.data.slider || res.data.captcha))
+      challengeMode.value = challenge === 'captcha' ? 'captcha' : 'slider'
       registerOpen.value = !!res.data.registerOpen
       smtpReady.value = !!res.data.smtpReady
       registerMode.value = res.data.registerMode || 'direct'
@@ -558,6 +559,13 @@ import { setSiteName, siteName } from '@/lib/site'
   }
 
   async function runVerifyAnimation (): Promise<void> {
+    if (!isHumanVerifyEnabled()) {
+      ++verifySeq
+      verifyState.value = ''
+      if (pendingTab.value === 'login') await doLogin()
+      else await doRegister()
+      return
+    }
     const seq = ++verifySeq
     verifyError.value = ''
     verifyBeat.value = 76 + Math.floor(Math.random() * 18)
@@ -576,15 +584,14 @@ import { setSiteName, siteName } from '@/lib/site'
     if (sliderAction.value === 'register-code') {
       if (codeSending.value) return
       codeSending.value = true
-      // 服务端滑块票据签发后有 1.2 秒冷静期，过早消费会提示「安全检测尚未完成」，稍等再发验证码
-      await sleep(1300)
+      if (token) await sleep(1300)
       await sendEmailCodeWithHuman(token)
       return
     }
     if (sliderAction.value === 'login-code') {
       if (loginCodeSending.value) return
       loginCodeSending.value = true
-      await sleep(1300)
+      if (token) await sleep(1300)
       await sendLoginEmailCodeWithHuman(token)
       return
     }

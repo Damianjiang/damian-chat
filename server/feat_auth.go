@@ -233,12 +233,17 @@ func (a *App) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	if registerMode == "email" {
 		registerOpen = smtpReady
 	}
-	// 人机验证为强制项，policy 始终返回开启，前端不能据此降级跳过；
-	// challenge 告诉前端本次环境应使用弹窗滑块（slider）还是图形验证码（captcha）。
+	cfgMode := a.Sec.ChallengeMode
+	if !isValidChallengeMode(cfgMode) {
+		cfgMode = ChallengeModeBoth
+	}
+	challenge := a.challengeModeFor(r)
+	humanOn := challenge != challengeNone
 	ok(w, map[string]any{
-		"slider":        true,
-		"captcha":       true,
-		"challenge":     a.challengeModeFor(r),
+		"slider":        humanOn && cfgMode != ChallengeModeCaptcha,
+		"captcha":       humanOn && cfgMode != ChallengeModeSlider,
+		"challenge":     challenge,
+		"challengeMode": cfgMode,
 		"registerOpen":  registerOpen,
 		"registerMode":  registerMode,
 		"smtpReady":     smtpReady,

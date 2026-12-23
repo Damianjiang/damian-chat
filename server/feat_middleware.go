@@ -921,16 +921,8 @@ func mwAuthRateLimit(app *App, next http.Handler) http.Handler {
 		if len(st.ipHits) > 5000 || len(st.netHits) > 5000 {
 			if now.Unix()-st.lastClean >= 30 {
 				st.lastClean = now.Unix()
-				for k, v := range st.ipHits {
-					if now.Sub(v.WindowStart) > 5*time.Minute {
-						delete(st.ipHits, k)
-					}
-				}
-				for k, v := range st.netHits {
-					if now.Sub(v.WindowStart) > 5*time.Minute {
-						delete(st.netHits, k)
-					}
-				}
+				cleanupStaleRL(st.ipHits, now)
+				cleanupStaleRL(st.netHits, now)
 			}
 		}
 		st.mu.Unlock()
@@ -963,7 +955,7 @@ func mwApiRateLimit(app *App, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if !pathHasPrefix(p, "/api") || pathHasPrefix(p, "/api/auth") {
+		if !pathHasPrefix(p, "/api") || pathHasPrefix(p, "/api/auth") || p == "/api/status" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -999,21 +991,9 @@ func mwApiRateLimit(app *App, next http.Handler) http.Handler {
 
 		if (len(st.ipHits) > 5000 || len(st.userHits) > 5000 || len(st.netHits) > 5000) && now.Unix()-st.lastClean >= 30 {
 			st.lastClean = now.Unix()
-			for k, v := range st.ipHits {
-				if now.Sub(v.WindowStart) > 5*time.Minute {
-					delete(st.ipHits, k)
-				}
-			}
-			for k, v := range st.userHits {
-				if now.Sub(v.WindowStart) > 5*time.Minute {
-					delete(st.userHits, k)
-				}
-			}
-			for k, v := range st.netHits {
-				if now.Sub(v.WindowStart) > 5*time.Minute {
-					delete(st.netHits, k)
-				}
-			}
+			cleanupStaleRL(st.ipHits, now)
+			cleanupStaleRL(st.userHits, now)
+			cleanupStaleRL(st.netHits, now)
 		}
 		st.mu.Unlock()
 
@@ -1053,6 +1033,72 @@ func apiOverLimit(e rlEntry, limit int, now time.Time) (bool, int) {
 		retry = 1
 	}
 	return e.Count > limit, retry
+}
+
+func cleanupStaleRL(m map[string]rlEntry, now time.Time) {
+	for k, v := range m {
+		if now.Sub(v.WindowStart) > 5*time.Minute {
+			delete(m, k)
+		}
+	}
+}
+
+const (
+	statusRateIPPerMin  = 40
+	statusRateNetPerMin = 300
+)
+
+type statusRateState struct {
+	mu        sync.Mutex
+	ipHits    map[string]rlEntry
+	netHits   map[string]rlEntry
+	lastClean int64
+}
+
+func mwStatusRateLimit(app *App, next http.Handler) http.Handler {
+	st := &statusRateState{ipHits: map[string]rlEntry{}, netHits: map[string]rlEntry{}}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ip := clientIP(r)
+		now := time.Now().UTC()
+		st.mu.Lock()
+		e := apiBump(st.ipHits, ip, now)
+		over, retry := apiOverLimit(e, statusRateIPPerMin, now)
+		if subnet := ipSubnetKey(ip); subnet != "" {
+			ne := apiBump(st.netHits, subnet, now)
+			netOver, netRetry := apiOverLimit(ne, statusRateNetPerMin, now)
+			over = over || netOver
+			if netRetry > retry {
+				retry = netRetry
+			}
+		}
+		if len(st.ipHits) > 5000 || len(st.netHits) > 5000 {
+			if now.Unix()-st.lastClean >= 30 {
+				st.lastClean = now.Unix()
+				cleanupStaleRL(st.ipHits, now)
+				cleanupStaleRL(st.netHits, now)
+			}
+		}
+		st.mu.Unlock()
+
+		if over {
+			if retry < 1 {
+				retry = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(retry))
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "刷新过于频繁，请稍后再试"})
+			if app != nil && app.Log != nil {
+				app.Log.Write("firewall", map[string]any{
+					"ts": Now(), "result": "status-rate-limit", "ip": ip, "retry": retry,
+				})
+			}
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func mwUserInvalidation(app *App, next http.Handler) http.Handler {
@@ -1096,6 +1142,7 @@ var requestLoggerSkippedPrefixes = []string{
 	"/api/admin/",
 	"/health",
 	"/api/health",
+	"/api/status",
 	"/api/files/",
 }
 

@@ -55,6 +55,10 @@ func (a *App) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]any{"enabled": false, "time": Now()})
 		return
 	}
+	ok(w, statusSnapshotFor(a, vis))
+}
+
+func (a *App) buildSystemStatus(vis StatusVisibility) map[string]any {
 	resp := map[string]any{
 		"enabled":  true,
 		"time":     Now(),
@@ -142,5 +146,5 @@ func (a *App) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 		resp["history"] = metricsHistorySnapshot(120, allow)
 		resp["historyIntervalSeconds"] = 6
 	}
-	ok(w, resp)
+	return resp
 }

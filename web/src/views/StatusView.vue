@@ -61,7 +61,7 @@
                     <span class="text-body-2 text-medium-emphasis">
                       <v-icon icon="mdi-cpu-64-bit" size="18" class="mr-1" />{{ t('status.cpu.title') }}
                     </span>
-                    <span class="text-h6 font-weight-medium">{{ fmtPercent(data.cpu.percent) }}</span>
+                    <span class="text-h6 font-weight-medium wx-status-pct">{{ fmtPercent(data.cpu.percent) }}</span>
                   </div>
                   <v-progress-linear :model-value="clampPct(data.cpu.percent)" color="primary" height="8" rounded />
                   <div class="text-caption text-medium-emphasis mt-2">{{ t('status.cpu.sub', { n: data.cpu.cores }) }}</div>
@@ -76,7 +76,7 @@
                     <span class="text-body-2 text-medium-emphasis">
                       <v-icon icon="mdi-memory" size="18" class="mr-1" />{{ t('status.memory.title') }}
                     </span>
-                    <span class="text-h6 font-weight-medium">{{ fmtPercent(data.memory.percent) }}</span>
+                    <span class="text-h6 font-weight-medium wx-status-pct">{{ fmtPercent(data.memory.percent) }}</span>
                   </div>
                   <v-progress-linear :model-value="clampPct(data.memory.percent)" color="secondary" height="8" rounded />
                   <div class="text-caption text-medium-emphasis mt-2">
@@ -93,7 +93,7 @@
                     <span class="text-body-2 text-medium-emphasis">
                       <v-icon icon="mdi-harddisk" size="18" class="mr-1" />{{ t('status.storage.title') }}
                     </span>
-                    <span class="text-h6 font-weight-medium">{{ fmtPercent(data.storage.diskUsedPercent) }}</span>
+                    <span class="text-h6 font-weight-medium wx-status-pct">{{ fmtPercent(data.storage.diskUsedPercent) }}</span>
                   </div>
                   <v-progress-linear :model-value="clampPct(data.storage.diskUsedPercent)" color="info" height="8" rounded />
                   <div class="text-caption text-medium-emphasis mt-2">
@@ -285,13 +285,17 @@
                           :key="d.date"
                           class="flex-grow-1 d-flex flex-column align-center h-100"
                           :title="`${d.date}: ${fmtNum(d.requests)} · ${fmtBytes(d.bytes)}`"
+                          @click="cfBarTip = cfBarTip === d.date ? '' : d.date"
                         >
-                          <span class="text-caption text-medium-emphasis">{{ d.requests }}</span>
+                          <span class="text-caption text-medium-emphasis wx-status-bar-num">{{ fmtNum(d.requests) }}</span>
                           <div class="flex-grow-1 d-flex align-end w-100 px-1">
                             <div class="w-100 bg-primary rounded-t" :style="{ height: cfBar(d.requests) + '%' }" />
                           </div>
                           <span class="text-caption text-medium-emphasis">{{ shortDate(d.date) }}</span>
                         </div>
+                      </div>
+                      <div v-if="cfBarTip" class="text-caption text-medium-emphasis mt-2">
+                        {{ cfBarTip }}: {{ fmtNum(cfDays.find(d => d.date === cfBarTip)?.requests) }} · {{ fmtBytes(cfDays.find(d => d.date === cfBarTip)?.bytes) }}
                       </div>
                     </template>
                     <div v-else class="text-caption text-medium-emphasis">{{ t('status.cf.empty') }}</div>
@@ -399,14 +403,40 @@
   const data = ref<StatusData | null>(null)
   const loading = ref(false)
   const errorMsg = ref('')
-  let timer: ReturnType<typeof setInterval> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   let inFlight = false
+  let failures = 0
+  let backoffUntil = 0
+  const BASE_REFRESH_MS = 3000
+  const MAX_REFRESH_MS = 30000
+
+  function nextRefreshDelay (): number {
+    const wait = backoffUntil - Date.now()
+    if (wait > 0) return wait
+    if (failures > 0) {
+      return Math.min(MAX_REFRESH_MS, BASE_REFRESH_MS * 2 ** Math.min(failures, 3)) + Math.floor(Math.random() * 400)
+    }
+    return BASE_REFRESH_MS
+  }
+
+  function scheduleRefresh (): void {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = undefined
+      if (document.hidden) {
+        scheduleRefresh()
+        return
+      }
+      void load(true).finally(() => scheduleRefresh())
+    }, nextRefreshDelay())
+  }
 
   const runtime = computed(() => data.value?.runtime ?? null)
   const cfDays = computed(() => data.value?.cloudflare?.days ?? [])
   const cfHours = computed(() => data.value?.cloudflare?.hours ?? [])
   const cfMax = computed(() => Math.max(1, ...cfDays.value.map(d => d.requests ?? 0)))
   const displaySiteName = computed(() => data.value?.siteName || siteName.value || '大面聊天')
+  const cfBarTip = ref('')
 
   const history = computed<MetricPoint[]>(() => data.value?.history ?? [])
   const historyMinutes = computed(() => Math.max(1, Math.round(history.value.length * (data.value?.historyIntervalSeconds ?? 6) / 60)))
@@ -444,15 +474,27 @@
 
   async function load (silent = false): Promise<void> {
     if (inFlight) return
+    if (silent && Date.now() < backoffUntil) return
     inFlight = true
     if (!silent) loading.value = true
     try {
       const res = await api.get<StatusData>('/status')
       data.value = res.data
       errorMsg.value = ''
+      failures = 0
+      backoffUntil = 0
       if (res.data?.siteName) setSiteName(res.data.siteName)
     } catch (err: any) {
-      errorMsg.value = err?.response?.data?.error || err?.message || t('status.loadFailed')
+      failures = Math.min(failures + 1, 5)
+      const status = Number(err?.response?.status ?? 0)
+      const retryAfter = Number(err?.response?.headers?.['retry-after'] ?? 0)
+      if (status === 429 || (Number.isFinite(retryAfter) && retryAfter > 0)) {
+        const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 2
+        backoffUntil = Date.now() + Math.max(1, seconds) * 1000
+        errorMsg.value = t('status.rateLimited')
+      } else {
+        errorMsg.value = err?.response?.data?.error || err?.message || t('status.loadFailed')
+      }
     } finally {
       inFlight = false
       loading.value = false
@@ -540,17 +582,16 @@
 
   onMounted(() => {
     void load()
-    timer = setInterval(() => {
-      if (document.hidden) return
-      void load(true)
-    }, 3000)
+    scheduleRefresh()
   })
 
   onBeforeUnmount(() => {
-    if (timer !== undefined) clearInterval(timer)
+    if (timer !== undefined) clearTimeout(timer)
   })
 </script>
 
 <style scoped>
   .wx-trend-legend { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+  .wx-status-pct { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .wx-status-bar-num { white-space: nowrap; font-size: 10px; font-variant-numeric: tabular-nums; }
 </style>

@@ -62,7 +62,8 @@
   import UpdateNotice from '@/components/UpdateNotice.vue'
   import { confirmState, resolveConfirm } from '@/lib/confirm'
   import { directionTransition, navMotion } from '@/lib/navigationMotion'
-  import { clearTokens, getAccessToken } from '@/lib/api'
+  import { api, clearTokens, getAccessToken } from '@/lib/api'
+  import { setHumanVerifyEnabled } from '@/lib/verify'
   import { dismissSecurityAlert, securityAlertState } from '@/lib/securityAlert'
   import { siteName } from '@/lib/site'
   import { readNotifyPrefs } from '@/lib/browserNotify'
@@ -116,6 +117,9 @@
     }
 
     try { await auth.accountSwitchGuard(auth.user!.id) } catch {  }
+    void api.get('/auth/policy', { timeout: 5000 })
+      .then(res => setHumanVerifyEnabled(res.data?.challenge !== 'none' && !!(res.data?.slider || res.data?.captcha)))
+      .catch(() => {})
     await Promise.allSettled([conversations.loadSessions(), contacts.load(), contacts.loadRequests()])
 
     try {

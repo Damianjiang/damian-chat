@@ -353,7 +353,7 @@ async function onWxidSliderPass (token: string) {
   wxidPassToken.value = token
   wxidCaptcha = null
   try {
-    await sleep(1500)
+    if (token) await sleep(1500)
     await submitWxid()
   } finally {
     wxidReplaying.value = false

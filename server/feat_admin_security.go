@@ -12,6 +12,7 @@ import (
 type adminSecurityUpdate struct {
 	RegisterKey            *string
 	ClearRegisterKey       *bool
+	ChallengeMode          *string `json:"challengeMode"`
 	EnableCaptcha          *bool
 	EnableSlider           *bool
 	MaxLoginAttempts       *int
@@ -53,6 +54,7 @@ func (a *App) securityBody() map[string]any {
 	s := a.Sec
 	return map[string]any{
 		"hasRegisterKey":         s.RegisterKey != "",
+		"challengeMode":          s.ChallengeMode,
 		"enableCaptcha":          s.EnableCaptcha,
 		"enableSlider":           s.EnableSlider,
 		"maxLoginAttempts":       s.MaxLoginAttempts,
@@ -120,13 +122,34 @@ func (a *App) handleAdminSecurityPut(w http.ResponseWriter, r *http.Request) {
 	} else if req.ClearRegisterKey != nil && *req.ClearRegisterKey {
 		next.RegisterKey = ""
 	}
-	// 人机验证为强制安全项：任何情况下不能关闭（传 false 直接拒绝，防止绕过）
-	if (req.EnableCaptcha != nil && !*req.EnableCaptcha) || (req.EnableSlider != nil && !*req.EnableSlider) {
-		fail(w, http.StatusBadRequest, "人机验证为强制安全项，不能关闭")
-		return
+	if req.ChallengeMode != nil {
+		mode := strings.TrimSpace(*req.ChallengeMode)
+		if !isValidChallengeMode(mode) {
+			fail(w, http.StatusBadRequest, "人机验证方式不正确")
+			return
+		}
+		next.ChallengeMode = mode
 	}
-	next.EnableCaptcha = true
-	next.EnableSlider = true
+	if req.ChallengeMode == nil && (req.EnableCaptcha != nil || req.EnableSlider != nil) {
+		wantCaptcha := next.EnableCaptcha
+		wantSlider := next.EnableSlider
+		if req.EnableCaptcha != nil {
+			wantCaptcha = *req.EnableCaptcha
+		}
+		if req.EnableSlider != nil {
+			wantSlider = *req.EnableSlider
+		}
+		switch {
+		case wantCaptcha && wantSlider:
+			next.ChallengeMode = ChallengeModeBoth
+		case wantSlider:
+			next.ChallengeMode = ChallengeModeSlider
+		case wantCaptcha:
+			next.ChallengeMode = ChallengeModeCaptcha
+		default:
+			next.ChallengeMode = ChallengeModeOff
+		}
+	}
 	if req.MaxLoginAttempts != nil {
 		next.MaxLoginAttempts = *req.MaxLoginAttempts
 	}
