@@ -231,7 +231,7 @@
             />
             </Transition>
 
-            <div v-else class="text-body-small text-medium-emphasis">
+            <div v-if="!avatarPreview" class="text-body-small text-medium-emphasis">
               {{ avatarBusy ? t('profile.avatar.uploading') : t('profile.avatar.pick') }}
             </div>
           </div>

@@ -622,8 +622,8 @@ func (a *App) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var dlRetry int
-	if a.ActionRL.IsOverLimit("file-download", me, 300, time.Minute, &dlRetry) ||
-		a.ActionRL.IsOverLimit("file-download-ip", clientIP(r), 900, time.Minute, &dlRetry) {
+	if a.ActionRL != nil && (a.ActionRL.IsOverLimit("file-download", me, 300, time.Minute, &dlRetry) ||
+		a.ActionRL.IsOverLimit("file-download-ip", clientIP(r), 900, time.Minute, &dlRetry)) {
 		if dlRetry < 1 {
 			dlRetry = 1
 		}

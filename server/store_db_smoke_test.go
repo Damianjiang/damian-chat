@@ -66,6 +66,7 @@ func TestStoreSQLiteMigrationAndReopen(t *testing.T) {
 	m2 := &Message{Id: "m-2", ConversationId: "c-1", SenderId: "u-1", Type: "text", Content: "world", CreatedAt: Now()}
 	s.Messages = append(s.Messages, m2)
 	s.MsgIndexAdd(m2)
+	s.markMsgUpsertLocked(m2)
 	s.Unlock()
 	s.SaveNow()
 	s.Close()
