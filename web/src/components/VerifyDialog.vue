@@ -13,8 +13,9 @@
             v-if="image"
             ref="chipRef"
             v-model:is-passing="chipPassing"
-            :bar-width="40"
-            :diff-width="30"
+            :checking="busy"
+            :piece-y="pieceY"
+            :checking-text="t('slider.checking')"
             handler-icon="mdi-menu-right"
             :imgsrc="image"
             :piece-src="piece"
@@ -24,8 +25,8 @@
             success-icon="mdi-check"
             :success-text="t('slider.ok')"
             :text="t('slider.text')"
-            width="300"
-            @handler-move="err = ''"
+            :width="300"
+            @handler-move="onHandlerMove"
             @passcallback="onPass"
             @refresh="onRefresh"
           />
@@ -105,10 +106,12 @@
   // ---------- 滑块验证 ----------
   const image = ref('')
   const piece = ref('')
+  const pieceY = ref(0)
   const key = ref('')
   const chipPassing = ref(false)
-  const chipRef = ref<any>(null)
+  const chipRef = ref<{ reset?: () => void } | null>(null)
   const busy = ref(false)
+  let issueSeq = 0
 
   // ---------- 图形验证码（环境异常时的弹窗） ----------
   const captchaId = ref('')
@@ -123,20 +126,44 @@
     return e?.response?.data?.ret?.msg ?? e?.response?.data?.error ?? ''
   }
 
+  // 先把新图解码好再切换，避免每次刷新都先清空图片、闪一下「加载中」再重新解码造成卡顿感。
+  function preloadImage (src: string): Promise<void> {
+    return new Promise(resolve => {
+      const img = new Image()
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          img.decode().then(() => resolve(), () => resolve())
+        } else {
+          resolve()
+        }
+      }
+      img.onerror = () => resolve()
+      img.src = src
+    })
+  }
+
   async function issue (): Promise<void> {
+    const seq = ++issueSeq
     try {
       const res = await api.post('/captcha/init')
+      if (seq !== issueSeq) return
       const d = res.data?.data
       if (d?.key && d?.image && d?.piece) {
+        // 拼块由服务端从真缺口裁出并下发，前端不再扫描像素猜坐标（猜坐标等于把答案交给脚本）；
+        // pieceY 是服务端下发的拼块竖直位置，前端据此把拼块放在与缺口同一行，只需水平拖动对齐。
+        await Promise.all([preloadImage(d.image), preloadImage(d.piece)])
+        if (seq !== issueSeq) return
         key.value = d.key
-        // 拼块由服务端从真缺口裁出并下发，前端不再扫描像素猜坐标（猜坐标等于把答案交给脚本）。
-        image.value = ''
         piece.value = d.piece
+        pieceY.value = Number(d.pieceY) || 0
         image.value = d.image
         chipPassing.value = false
       }
     } catch (error: any) {
+      if (seq !== issueSeq) return
       err.value = serverMsg(error) || t('slider.net')
+      chipPassing.value = false
+      chipRef.value?.reset?.()
     }
   }
 
@@ -212,6 +239,8 @@
     } else {
       chipPassing.value = false
       busy.value = false
+      image.value = ''
+      piece.value = ''
       await issue()
       if (message && visible.value && mode.value === 'slider') err.value = message
     }
@@ -219,6 +248,7 @@
 
   function close (): void {
     captchaSeq++
+    issueSeq++
     visible.value = false
     captchaLoading.value = false
     captchaSubmitting.value = false
@@ -236,29 +266,36 @@
       void loadCaptcha(true)
     } else {
       chipPassing.value = false
+      chipRef.value?.reset?.()
       void issue()
     }
   }
 
+  function onHandlerMove (): void {
+    if (err.value) err.value = ''
+  }
+
   function onRefresh (): void {
+    if (busy.value) return
     err.value = ''
     void issue()
   }
 
-  async function onPass (): Promise<void> {
+  async function onPass (payload: { dropX?: number, trajectory?: Array<{ x: number, t: number }> }): Promise<void> {
     if (busy.value) return
+    const dropX = Math.round(payload?.dropX ?? 0)
+    if (dropX <= 0) return
+    // 完整轨迹样本 [{x, t}]：服务端校验起点/终点/时长/单步位移/速度，自报的整数统计一律不信任。
+    const trajectory = (payload?.trajectory ?? [])
+      .map(s => ({ x: Math.round(s?.x ?? 0), t: Math.max(0, Math.round(s?.t ?? 0)) }))
     busy.value = true
     try {
-      const chip = chipRef.value
-
-      const dragX = Math.round(chip?.dropX ?? 0)
-      // 完整轨迹样本 [{x, t}]：服务端校验起点/终点/时长/单步位移/速度曲线，moveCount/dragMs 这类可伪造的自报整数已废弃，改由服务端从样本推导。
-      const trajectory = ((chip?.trajectory ?? []) as Array<{ x: number, t: number }>)
-        .map(s => ({ x: Math.round(s?.x ?? 0), t: Math.max(0, Math.round(s?.t ?? 0)) }))
-      const res = await api.post('/captcha/verify', { key: key.value, dragX, trajectory })
+      const res = await api.post('/captcha/verify', { key: key.value, dragX: dropX, trajectory })
       const body = res.data
       if (body?.ret?.code === 200 && body?.data?.passToken) {
+        // 服务端确认通过后才切到成功态并关闭弹窗
         err.value = ''
+        chipPassing.value = true
         unlockScroll()
         visible.value = false
         emit('success', body.data.passToken)
@@ -267,10 +304,12 @@
 
       err.value = body?.ret?.msg || t('slider.reshuffle')
       chipPassing.value = false
+      busy.value = false
       await issue()
     } catch (error: any) {
       err.value = serverMsg(error) || t('slider.fail')
       chipPassing.value = false
+      busy.value = false
       await issue()
     } finally {
       busy.value = false
@@ -279,6 +318,7 @@
 
   onBeforeUnmount(() => {
     captchaSeq++
+    issueSeq++
     unlockScroll()
   })
 

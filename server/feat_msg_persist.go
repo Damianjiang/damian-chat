@@ -12,7 +12,7 @@ func (s *DataStore) markMsgUpsertLocked(m *Message) {
 	}
 	delete(s.msgRemove, m.Id)
 	s.msgUpsert[m.Id] = m
-	s.MarkDirty()
+	s.MarkDirtyOf("messages", "conversations")
 }
 
 func (s *DataStore) markMsgRemoveLocked(id string) {
@@ -27,7 +27,7 @@ func (s *DataStore) markMsgRemoveLocked(id string) {
 	}
 	delete(s.msgUpsert, id)
 	s.msgRemove[id] = true
-	s.MarkDirty()
+	s.MarkDirtyOf("messages", "conversations")
 }
 
 func (s *DataStore) requeueMsgPending(p *msgPending) {
@@ -59,5 +59,5 @@ func (s *DataStore) requeueMsgPendingLocked(p *msgPending) {
 			s.msgRemove[id] = true
 		}
 	}
-	s.MarkDirty()
+	s.MarkDirtyOf("messages", "conversations")
 }

@@ -84,6 +84,10 @@ type DataStore struct {
 	loadFailed bool
 	dirtyTimer *time.Timer
 	dirtyMu    sync.Mutex
+	// 脏表标记：MarkDirty() 表示全部表需要重建快照；MarkDirtyOf(表名...) 只重建被修改的表，
+	// 其余表直接复用上一次已落盘的快照，避免每 750ms 把整库（所有用户/联系人/会话/登录态）重新序列化+加密。
+	dirtyAll    bool
+	dirtyTables map[string]bool
 	closing    bool
 	closed     bool
 
@@ -278,7 +282,7 @@ func (s *DataStore) BindSession(userId, sid, refreshToken, ua, ip string) []stri
 	sess.RefreshToken = tokenHash
 	sess.RefreshExpiresAt = Time{Time: Now().Add(refreshTokenTTL)}
 	s.loginIndex[tokenHash] = sid
-	s.MarkDirty()
+	s.MarkDirtyOf("login_sessions")
 	return kicked
 }
 
@@ -318,7 +322,7 @@ func (s *DataStore) RebindSessionToken(userId, oldToken, newToken string) {
 	sess.RefreshToken = HashRefreshToken(newToken)
 	delete(s.loginIndex, oldHash)
 	s.loginIndex[sess.RefreshToken] = sid
-	s.MarkDirty()
+	s.MarkDirtyOf("login_sessions")
 }
 
 func (s *DataStore) SessionActive(userId, sid string) bool {
@@ -340,7 +344,7 @@ func (s *DataStore) EndSession(userId, sid string) bool {
 			s.LoginSessions[userId] = append(append([]*LoginSession{}, list[:i]...), list[i+1:]...)
 			delete(s.loginIndex, x.RefreshToken)
 			delete(s.RefreshTokens, x.RefreshToken)
-			s.MarkDirty()
+			s.MarkDirtyOf("login_sessions")
 			return true
 		}
 	}
@@ -365,7 +369,7 @@ func (s *DataStore) EndAllSessionsExcept(userId, keepSid string) int {
 	}
 	s.LoginSessions[userId] = keep
 	if n > 0 {
-		s.MarkDirty()
+		s.MarkDirtyOf("login_sessions")
 	}
 	return n
 }
@@ -380,7 +384,7 @@ func (s *DataStore) EndAllSessions(userId string) {
 		delete(s.RefreshTokens, x.RefreshToken)
 	}
 	delete(s.LoginSessions, userId)
-	s.MarkDirty()
+	s.MarkDirtyOf("login_sessions")
 }
 
 func (s *DataStore) EndSessionByToken(userId, refreshToken string) {
@@ -400,7 +404,7 @@ func (s *DataStore) SetClearWatermark(conversationId, userId string, at Time) {
 	uf.ClearBeforeAt = at
 	conv.UserFlags[userId] = uf
 	conv.UnreadCounts[userId] = 0
-	s.MarkDirty()
+	s.MarkDirtyOf("conversations")
 }
 
 func (s *DataStore) ClearConversationViewState(conversationId string) {
@@ -411,7 +415,7 @@ func (s *DataStore) ClearConversationViewState(conversationId string) {
 	conv.UnreadCounts = map[string]int{}
 	conv.ReadMarks = map[string]Time{}
 	conv.LastAt = nil
-	s.MarkDirty()
+	s.MarkDirtyOf("conversations")
 }
 
 func (s *DataStore) GenerateUniqueWxIdLocked() string {
@@ -1245,7 +1249,7 @@ func (s *DataStore) PruneTransient() (int, int) {
 	}
 	s.FriendRequests = fr
 	if requests > 0 {
-		s.MarkDirty()
+		s.MarkDirtyOf("friend_requests")
 	}
 	return tokens, requests
 }

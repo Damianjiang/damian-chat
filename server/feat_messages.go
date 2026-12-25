@@ -569,7 +569,7 @@ func (a *App) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	a.Store.OnNewMessage(msg)
 	conv.LastAt = &msg.CreatedAt
 	msgCopy := copyMessage(msg) // 锁内快照，避免广播序列化与并发撤回/编辑竞争
-	a.Store.MarkDirty()
+	a.Store.MarkDirtyOf("messages", "conversations")
 	a.Store.Unlock()
 
 	// 广播必须在解锁后进行：Hub 回调会再取在线连接，Store 锁非重入，锁内广播会死锁。
@@ -676,7 +676,7 @@ func (a *App) handleRecallMessage(w http.ResponseWriter, r *http.Request) {
 	a.Store.RebuildFileRefsForConversationLocked(msg.ConversationId)
 	a.Store.markMsgUpsertLocked(msg)
 	msgCopy := copyMessage(msg) // 锁内快照，广播/响应序列化不再读共享指针
-	a.Store.MarkDirty()         // 撤回/清空必须落盘：否则服务一重启，撤回的消息带着原文复活。
+	a.Store.MarkDirtyOf("messages", "conversations") // 撤回/清空必须落盘：否则服务一重启，撤回的消息带着原文复活。
 	a.Store.Unlock()
 
 	a.Hub.BroadcastMessage(&msgCopy)

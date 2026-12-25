@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	staticCacheMaxEntries = 128
-	staticCacheMaxBytes   = 48 << 20
+	staticCacheMaxEntries = 64
+	staticCacheMaxBytes   = 16 << 20
 	staticCacheMaxFile    = 4 << 20
 )
 

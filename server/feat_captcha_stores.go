@@ -190,7 +190,8 @@ func (s *SliderBackgroundStore) PickRandomRGBA() []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	if s.rgbaList == nil || now.Sub(s.cacheAt) > 30*time.Second {
+	// 底图只会在 Add/Delete 时变化（那两处已主动清空缓存），这里不再每 30 秒重复解码全部 PNG。
+	if s.rgbaList == nil || now.Sub(s.cacheAt) > 30*time.Minute {
 		s.rgbaList = make([][]byte, 0, 20)
 		files, _ := filepath.Glob(filepath.Join(s.dir(), "*.png"))
 		for _, path := range files {

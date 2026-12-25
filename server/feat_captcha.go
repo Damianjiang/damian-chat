@@ -155,9 +155,11 @@ type sliderChallenge struct {
 	IssuedAt  time.Time
 	SlotX     int
 	SlotY     int
-	// 服务端签发时记录的时间锚点，用于校验拖动节奏是否真人（脚本常整段匀速伪造）
-	FirstMoveAt time.Time
-	SampleGaps  []int64
+}
+
+type openChallenge struct {
+	Key string
+	At  time.Time
 }
 
 type sliderPassGrant struct {
@@ -171,30 +173,28 @@ const (
 	passTtl           = 90 * time.Second
 	failWindow        = 15 * time.Minute
 	lockout           = 15 * time.Minute
-	maxFails          = 5
-	maxOpenChallenges = 5
+	maxFails          = 8
+	maxOpenChallenges = 30
 	passRateWindow    = 10 * time.Minute
-	maxPassPerWindow  = 15
-	minHoldSeconds    = 1.2
-	minDragMillis     = 600
-	minSamples        = 8
-	maxSamples        = 800
-	minDragMs         = 500
-	maxDragMs         = 15000
-	maxStepPx         = 48
-	maxSpeedPxPerMs   = 2.6
-	maxBacktrackPx    = 20
-	minDistinctSteps  = 6
-	minGapVariety     = 4   // 相邻样本时间间隔的种类数，脚本常固定 16ms 步进
-	minStutterCount   = 2   // 真人拖动会出现短暂停顿/微回退，脚本匀速少有
-	maxStutterGapMs   = 90
-	slotSize          = 40
-	slotTolerance     = 14
-	slotMinX          = 30
+	maxPassPerWindow  = 20
+	minHoldSeconds    = 1.0
+	// 签发到提交的最短时间：脚本拿到题目后瞬间回传答案，真人至少需要反应+拖动。
+	minDragMillis   = 200
+	minSamples      = 2
+	maxSamples      = 800
+	minDragMs       = 120
+	maxDragMs       = 20000
+	maxStepPx       = 80
+	maxSpeedPxPerMs = 6.0
+	maxBacktrackPx  = 60
+	slotSize        = 40
+	slotTolerance   = 14
+	// 拼块初始停在图片最左侧 (0, slotY)，因此真缺口与干扰块都要给拼块让出左侧 40px 空间。
+	slotMinX          = 48
 	slotMaxX          = 300 - slotSize - 6
-	slotMinY          = 24
-	slotMaxY          = 150 - slotSize - 22
-	captchaRateLimit  = 30
+	slotMinY          = 12
+	slotMaxY          = 150 - slotSize - 12
+	captchaRateLimit  = 60
 	captchaRateWindow = time.Minute
 )
 
@@ -217,7 +217,7 @@ type SliderService struct {
 	passes      map[string]*sliderPassGrant
 	verifyFails map[string][]time.Time
 	passTimes   map[string][]time.Time
-	openTimes   map[string][]time.Time
+	openTimes   map[string][]openChallenge
 	lastClean   time.Time
 }
 
@@ -228,36 +228,35 @@ func NewSliderService(a *App) *SliderService {
 		passes:      map[string]*sliderPassGrant{},
 		verifyFails: map[string][]time.Time{},
 		passTimes:   map[string][]time.Time{},
-		openTimes:   map[string][]time.Time{},
+		openTimes:   map[string][]openChallenge{},
 	}
 }
 
-func (s *SliderService) Issue(ip string) (key, image, piece string) {
+func (s *SliderService) Issue(ip string) (key, image, piece string, pieceY int) {
 	s.mu.Lock()
 	s.cleanupLocked()
 
 	if s.isLockedOutLocked(ip) {
 		s.mu.Unlock()
-		return "", "", ""
+		return "", "", "", 0
 	}
 	if len(s.challenges) >= 20000 {
 		s.mu.Unlock()
-		return "", "", ""
+		return "", "", "", 0
 	}
 
 	now := time.Now().UTC()
 	q := s.openTimes[ip]
-	for len(q) > 0 && now.Sub(q[0]) > challengeTtl {
+	// 丢弃已过期或已完成的记录
+	for len(q) > 0 && now.Sub(q[0].At) > challengeTtl {
+		delete(s.challenges, q[0].Key)
 		q = q[1:]
 	}
-	if len(q) >= maxOpenChallenges {
-		s.openTimes[ip] = q
-		s.mu.Unlock()
-		s.app.Log.Write("auth", map[string]any{"ts": Now(), "result": "slider-challenge-cap", "ip": ip})
-		return "", "", ""
+	// 超过上限时淘汰最早的未完成题目，而不是直接 429：用户多点几次刷新/失败重试时不会突然拿不到图。
+	for len(q) >= maxOpenChallenges {
+		delete(s.challenges, q[0].Key)
+		q = q[1:]
 	}
-	q = append(q, now)
-	s.openTimes[ip] = q
 
 	key = randomToken(24)
 	slotX := randomIntRange(slotMinX, slotMaxX)
@@ -269,10 +268,12 @@ func (s *SliderService) Issue(ip string) (key, image, piece string) {
 		SlotX:     slotX,
 		SlotY:     slotY,
 	}
+	q = append(q, openChallenge{Key: key, At: now})
+	s.openTimes[ip] = q
 	s.mu.Unlock()
 	// 光栅化/PNG 编码/Base64 在锁外做，避免高并发签发时被全局锁串行化。
 	image, piece = s.buildChallenge(slotX, slotY)
-	return key, image, piece
+	return key, image, piece, slotY
 }
 
 func (s *SliderService) Complete(key, ip string, dragX int, trajectory []SliderSample) (token, reason string) {
@@ -296,10 +297,16 @@ func (s *SliderService) Complete(key, ip string, dragX int, trajectory []SliderS
 	}
 	delete(s.challenges, key)
 	if oq := s.openTimes[ip]; len(oq) > 0 {
-		if len(oq) == 1 {
+		for i, oc := range oq {
+			if oc.Key == key {
+				oq = append(oq[:i], oq[i+1:]...)
+				break
+			}
+		}
+		if len(oq) == 0 {
 			delete(s.openTimes, ip)
 		} else {
-			s.openTimes[ip] = oq[1:]
+			s.openTimes[ip] = oq
 		}
 	}
 	if c.ExpiresAt.Before(now) {
@@ -381,11 +388,11 @@ func (s *SliderService) trajectoryRejectReason(c *sliderChallenge, samples []Sli
 		return "duration"
 	}
 
+	// 只拦截物理上不可能/明显脚本化的轨迹（瞬移、超速、时间倒流、大范围回退）。
+	// 真人的采样间隔与步长受鼠标回报率、帧率影响极大，之前按「间隔种类数 / 停顿次数 / 步长多样性」
+	// 判机器会把正常拖动误杀成验证失败，这里不再用这些统计特征做拒绝条件。
 	backtrack := 0
 	last := samples[0]
-	distinct := map[int]struct{}{}
-	gapKinds := map[int64]struct{}{}
-	stutters := 0
 	for i := 1; i < len(samples); i++ {
 		cur := samples[i]
 		if cur.T < last.T {
@@ -396,7 +403,7 @@ func (s *SliderService) trajectoryRejectReason(c *sliderChallenge, samples []Sli
 		if intAbs(dx) > maxStepPx {
 			return "teleport"
 		}
-		if dt == 0 && intAbs(dx) > 2 {
+		if dt == 0 && intAbs(dx) > 6 {
 			return "teleport"
 		}
 		if dt > 0 && math.Abs(float64(dx)/float64(dt)) > maxSpeedPxPerMs {
@@ -405,30 +412,10 @@ func (s *SliderService) trajectoryRejectReason(c *sliderChallenge, samples []Sli
 		if dx < 0 {
 			backtrack -= dx
 		}
-		// 真人拖动有停顿：相邻样本间隔会明显拉长；脚本多为固定 16ms 步进
-		if dt > maxStutterGapMs {
-			stutters++
-		}
-		if dt > 0 {
-			gapKinds[dt/16] = struct{}{}
-		}
-		if i >= 2 && dt > 0 {
-			distinct[dx] = struct{}{}
-		}
 		last = cur
 	}
 	if backtrack > maxBacktrackPx {
 		return "backtrack"
-	}
-	// 恒速机器签名：步长与时间间隔都应有多样性；等距匀速 = 脚本
-	if len(samples) >= 8 && len(distinct) < minDistinctSteps && backtrack == 0 {
-		return "machine"
-	}
-	if len(gapKinds) < minGapVariety {
-		return "uniform-gaps"
-	}
-	if stutters < minStutterCount && backtrack == 0 {
-		return "no-human-pause"
 	}
 	return ""
 }
@@ -550,10 +537,16 @@ func (s *SliderService) cleanupLocked() {
 		}
 	}
 	for k, q := range s.openTimes {
-		if len(q) == 0 || now.Sub(q[len(q)-1]) > challengeTtl {
+		if len(q) == 0 || now.Sub(q[len(q)-1].At) > challengeTtl {
 			delete(s.openTimes, k)
 		}
 	}
+}
+
+// Warm 在服务启动后预热滑块底图缓存（解码 PNG），避免第一位用户打开验证弹窗时卡在首图生成。
+func (s *SliderService) Warm() {
+	defer func() { _ = recover() }()
+	_ = s.app.SliderBgs.PickRandomRGBA()
 }
 
 func (s *SliderService) buildChallenge(slotX, slotY int) (image, piece string) {
@@ -567,15 +560,11 @@ func (s *SliderService) buildChallenge(slotX, slotY int) (image, piece string) {
 
 	// 拼块图取自真缺口区域的原始像素，真人靠图案拼合辨认；脚本只能通过图像匹配去找，无法靠独特色值定位。
 	pieceCanvas := newRaster(slotSize, slotSize)
-	for dy := 0; dy < slotSize; dy++ {
-		for dx := 0; dx < slotSize; dx++ {
-			src := ((slotY+dy)*300 + (slotX+dx)) * 4
-			dst := (dy*slotSize + dx) * 4
-			copy(pieceCanvas.px[dst:dst+4], canvas.px[src:src+4])
-		}
-	}
+	// 按圆角矩形裁出原始像素（圆角外保持透明），与缺口的圆角形状完全一致；
+	// 对齐时拼块会无缝盖住缺口，视觉上像把原图补回去。
+	pieceCanvas.copyRoundRectFrom(canvas, slotX, slotY, slotSize, slotSize, 8)
 	// 拼块加白色描边，与背景缺口的内白边呼应
-	pieceCanvas.strokeRoundRect(0, 0, slotSize, slotSize, 8, 2.0, 255, 255, 255, 0.9)
+	pieceCanvas.strokeRoundRect(1, 1, slotSize-2, slotSize-2, 7, 2.0, 255, 255, 255, 0.9)
 
 	// 缺口形状用暗色凹陷 + 白色内描边，不引入任何图中不会自然出现的颜色。
 	// 同时画若干外观一致的假缺口（decoy），真人靠拼块图案拼合识别真缺口，脚本无法靠颜色/特征单点定位。
@@ -660,7 +649,7 @@ func (a *App) sliderInit(w http.ResponseWriter, r *http.Request) {
 	if a.captchaRateLimited(w, ip) {
 		return
 	}
-	key, image, piece := a.Slider.Issue(ip)
+	key, image, piece, pieceY := a.Slider.Issue(ip)
 	if key == "" || image == "" || piece == "" {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "slider-issue-denied", "ip": ip})
 		locked := a.Slider.IsLockedOut(ip)
@@ -676,7 +665,7 @@ func (a *App) sliderInit(w http.ResponseWriter, r *http.Request) {
 	}
 	ok(w, map[string]any{
 		"ret":  map[string]any{"code": 200},
-		"data": map[string]any{"key": key, "image": image, "piece": piece},
+		"data": map[string]any{"key": key, "image": image, "piece": piece, "pieceY": pieceY},
 	})
 }
 
@@ -714,7 +703,7 @@ func (a *App) sliderVerify(w http.ResponseWriter, r *http.Request) {
 		a.Log.Write("auth", map[string]any{"ts": Now(), "result": "slider-fail", "ip": ip})
 		msg := "验证未通过，已换一张，请重试"
 		if reason == "drop-miss" {
-			msg = "没有对准缺口，把压块拖到缺口附近再松手"
+			msg = "没有对准缺口，已换一张，请重试"
 		}
 		ok(w, map[string]any{
 			"ret":  map[string]any{"code": 400, "msg": msg},

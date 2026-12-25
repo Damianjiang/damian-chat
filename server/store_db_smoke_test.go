@@ -63,6 +63,7 @@ func TestStoreSQLiteMigrationAndReopen(t *testing.T) {
 	}
 	s.Lock()
 	s.Users["u-1"].Nickname = "Alice2"
+	s.MarkDirty() // 改了用户表，需显式标脏（markMsgUpsertLocked 现在只标消息/会话表）
 	m2 := &Message{Id: "m-2", ConversationId: "c-1", SenderId: "u-1", Type: "text", Content: "world", CreatedAt: Now()}
 	s.Messages = append(s.Messages, m2)
 	s.MsgIndexAdd(m2)

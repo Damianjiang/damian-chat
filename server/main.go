@@ -25,6 +25,7 @@ func main() {
 		os.Exit(runGuiSetSuperAdmin())
 	}
 	log.SetFlags(log.LstdFlags)
+	tuneRuntimeMemory()
 	wd := workingDir()
 
 	webRoot := os.Getenv("WX_WEBROOT")
@@ -67,6 +68,8 @@ func main() {
 	// 启动时严禁改写任何用户数据：不再执行迁移 / 清理逻辑，加载后原样提供服务。
 	app.SliderBgs.EnsureSeeded()
 	app.Sw.EnsureSeeded()
+	// 预热滑块底图解码缓存（后台执行，不阻塞启动）；首张验证图不再卡在冷启动解码上。
+	go app.Slider.Warm()
 	initShutdownToken()
 
 	for _, d := range []string{filepath.Join(wd, "data"), configDir(), filepath.Join(wd, "logs")} {
@@ -116,6 +119,7 @@ func main() {
 	})
 
 	final := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		touchRequestActivity()
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" {
 			mux.ServeHTTP(w, r)
 			return

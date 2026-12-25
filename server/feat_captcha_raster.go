@@ -123,6 +123,24 @@ func (r *raster) fillRoundRect(x, y, w, h, rad float64, rr, gg, bb byte, alpha f
 	})
 }
 
+// copyRoundRectFrom 把 src 中以 (x,y) 为左上角的 w×h 区域按圆角矩形形状复制到当前画布（左上角 0,0），
+// 圆角之外的像素保持透明。用于从底图裁出与缺口同形状的拼块。
+func (r *raster) copyRoundRectFrom(src *raster, x, y, w, h int, rad float64) {
+	r.sdfRoundRect(0, 0, float64(w), float64(h), rad, func(px, py int, sdf float64) {
+		if sdf > 0 {
+			return
+		}
+		sx, sy := x+px, y+py
+		if sx < 0 || sy < 0 || sx >= src.w || sy >= src.h {
+			return
+		}
+		si := (sy*src.w + sx) * 4
+		di := (py*r.w + px) * 4
+		copy(r.px[di:di+4], src.px[si:si+4])
+		r.px[di+3] = 255
+	})
+}
+
 func (r *raster) strokeRoundRect(x, y, w, h, rad, thick float64, rr, gg, bb byte, alpha float64) {
 	half := thick / 2
 	r.sdfRoundRect(x, y, w, h, rad, func(px, py int, sdf float64) {
@@ -296,7 +314,7 @@ func decodePng(png []byte) (width, height int, rgba []byte, ok bool) {
 	if colorType != 2 && colorType != 6 {
 		return 0, 0, nil, false
 	}
-	if width < 100 || width > 2000 || height < 60 || height > 1200 {
+	if width < 8 || width > 2000 || height < 8 || height > 1200 {
 		return 0, 0, nil, false
 	}
 

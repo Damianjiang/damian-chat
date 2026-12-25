@@ -37,7 +37,7 @@ type msgPending struct {
 }
 
 type dbPayloadCache struct {
-	plain  []byte
+	hash   [32]byte
 	sealed []byte
 }
 
@@ -975,8 +975,34 @@ func (s *DataStore) loadFromSQLite() (bool, error) {
 }
 
 func (s *DataStore) buildDBSnapshotLocked() (*dbSnapshot, uint64, error) {
+	dirtyAll, dirtySet := s.takeDirtyTables()
+	if s.savedRows == nil {
+		dirtyAll = true
+	}
+	need := func(table string) bool {
+		if dirtyAll {
+			return true
+		}
+		return dirtySet[table]
+	}
+	if len(s.msgUpsert) > 0 || len(s.msgRemove) > 0 {
+		need = func(table string) bool {
+			return table == "messages" || table == "conversations" || dirtyAll || dirtySet[table]
+		}
+	}
+
 	snap := newDBSnapshot()
 	r := snap.rows
+	// 未改动的表直接复用上一次落盘的快照行（已序列化、已加密），不再重复 Marshal + AES-GCM。
+	if !dirtyAll && s.savedRows != nil {
+		for _, td := range dbTableDefs {
+			if !need(td.name) {
+				if prev, ok := s.savedRows.rows[td.name]; ok {
+					r[td.name] = prev
+				}
+			}
+		}
+	}
 	marshalRow := func(table string, key string, row func(payload []byte) dbRow, v any) error {
 		b, err := json.Marshal(v)
 		if err != nil {
@@ -989,115 +1015,149 @@ func (s *DataStore) buildDBSnapshotLocked() (*dbSnapshot, uint64, error) {
 		r[table][key] = row(enc)
 		return nil
 	}
-	for _, u := range s.Users {
-		if u == nil || u.Id == "" {
-			continue
-		}
-		if err := marshalRow("users", u.Id, func(b []byte) dbRow {
-			return rowSingle(u.Id, u.Id, []any{u.WxId}, b)
-		}, u); err != nil {
-			return nil, 0, err
-		}
-	}
-	for uid, list := range s.Contacts {
-		if list == nil {
-			list = []*Contact{}
-		}
-		if err := marshalRow("contacts", uid, func(b []byte) dbRow {
-			return rowSingle(uid, uid, nil, b)
-		}, list); err != nil {
-			return nil, 0, err
+	if need("users") {
+		for _, u := range s.Users {
+			if u == nil || u.Id == "" {
+				continue
+			}
+			if err := marshalRow("users", u.Id, func(b []byte) dbRow {
+				return rowSingle(u.Id, u.Id, []any{u.WxId}, b)
+			}, u); err != nil {
+				return nil, 0, err
+			}
 		}
 	}
-	for cid, c := range s.Conversations {
-		if c == nil {
-			continue
-		}
-		if err := marshalRow("conversations", cid, func(b []byte) dbRow {
-			return rowSingle(cid, cid, []any{c.Kind}, b)
-		}, c); err != nil {
-			return nil, 0, err
+	if need("contacts") {
+		for uid, list := range s.Contacts {
+			if list == nil {
+				list = []*Contact{}
+			}
+			if err := marshalRow("contacts", uid, func(b []byte) dbRow {
+				return rowSingle(uid, uid, nil, b)
+			}, list); err != nil {
+				return nil, 0, err
+			}
 		}
 	}
-	for id, m := range s.msgUpsert {
-		if m == nil || id == "" {
-			continue
+	if need("conversations") {
+		for cid, c := range s.Conversations {
+			if c == nil {
+				continue
+			}
+			if err := marshalRow("conversations", cid, func(b []byte) dbRow {
+				return rowSingle(cid, cid, []any{c.Kind}, b)
+			}, c); err != nil {
+				return nil, 0, err
+			}
 		}
-		argsExtra := []any{m.ConversationId, dbTime(m.CreatedAt)}
-		b, err := json.Marshal(m)
-		if err != nil {
-			return nil, 0, err
+	}
+	if need("messages") {
+		// 消息表按增量（msgUpsert / msgRemove）写入：无论是否全量重建，未改动的消息都沿用上次已落盘的行。
+		if s.savedRows != nil {
+			if prev, ok := s.savedRows.rows["messages"]; ok {
+				for k, v := range prev {
+					if _, removed := s.msgRemove[k]; removed {
+						continue
+					}
+					if _, updated := s.msgUpsert[k]; updated {
+						continue
+					}
+					r["messages"][k] = v
+				}
+			}
 		}
-		enc, err := sealDBPayload("messages", b)
-		if err != nil {
-			return nil, 0, err
+		for id, m := range s.msgUpsert {
+			if m == nil || id == "" {
+				continue
+			}
+			argsExtra := []any{m.ConversationId, dbTime(m.CreatedAt)}
+			b, err := json.Marshal(m)
+			if err != nil {
+				return nil, 0, err
+			}
+			enc, err := sealDBPayload("messages", b)
+			if err != nil {
+				return nil, 0, err
+			}
+			r["messages"][id] = rowSingle(id, id, argsExtra, enc)
 		}
-		r["messages"][id] = rowSingle(id, id, argsExtra, enc)
 	}
 	snap.removes = s.msgRemove
 	snap.requeue = &msgPending{upsert: s.msgUpsert, remove: s.msgRemove}
 	s.msgUpsert = map[string]*Message{}
 	s.msgRemove = map[string]bool{}
-	for _, g := range s.Groups {
-		if g == nil || g.Id == "" {
-			continue
-		}
-		if err := marshalRow("groups", g.Id, func(b []byte) dbRow {
-			return rowSingle(g.Id, g.Id, nil, b)
-		}, g); err != nil {
-			return nil, 0, err
-		}
-	}
-	for _, m := range s.Moments {
-		if m == nil || m.Id == "" {
-			continue
-		}
-		if err := marshalRow("moments", m.Id, func(b []byte) dbRow {
-			return rowSingle(m.Id, m.Id, []any{m.AuthorId, dbTime(m.CreatedAt)}, b)
-		}, m); err != nil {
-			return nil, 0, err
-		}
-	}
-	for _, fr := range s.FriendRequests {
-		if fr == nil || fr.Id == "" {
-			continue
-		}
-		if err := marshalRow("friend_requests", fr.Id, func(b []byte) dbRow {
-			return rowSingle(fr.Id, fr.Id, []any{fr.Status}, b)
-		}, fr); err != nil {
-			return nil, 0, err
-		}
-	}
-	for _, f := range s.Favorites {
-		if f == nil || f.Id == "" {
-			continue
-		}
-		if err := marshalRow("favorites", f.Id, func(b []byte) dbRow {
-			return rowSingle(f.Id, f.Id, []any{f.UserId}, b)
-		}, f); err != nil {
-			return nil, 0, err
-		}
-	}
-	for _, f := range s.Files {
-		if f == nil || f.Id == "" {
-			continue
-		}
-		if err := marshalRow("files", f.Id, func(b []byte) dbRow {
-			return rowSingle(f.Id, f.Id, []any{f.UploaderId}, b)
-		}, f); err != nil {
-			return nil, 0, err
-		}
-	}
-	for uid, list := range s.LoginSessions {
-		for _, ls := range list {
-			if ls == nil || ls.Id == "" {
+	if need("groups") {
+		for _, g := range s.Groups {
+			if g == nil || g.Id == "" {
 				continue
 			}
-			key := uid + "\x00" + ls.Id
-			if err := marshalRow("login_sessions", key, func(b []byte) dbRow {
-				return rowSession(uid, ls.Id, b)
-			}, ls); err != nil {
+			if err := marshalRow("groups", g.Id, func(b []byte) dbRow {
+				return rowSingle(g.Id, g.Id, nil, b)
+			}, g); err != nil {
 				return nil, 0, err
+			}
+		}
+	}
+	if need("moments") {
+		for _, m := range s.Moments {
+			if m == nil || m.Id == "" {
+				continue
+			}
+			if err := marshalRow("moments", m.Id, func(b []byte) dbRow {
+				return rowSingle(m.Id, m.Id, []any{m.AuthorId, dbTime(m.CreatedAt)}, b)
+			}, m); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	if need("friend_requests") {
+		for _, fr := range s.FriendRequests {
+			if fr == nil || fr.Id == "" {
+				continue
+			}
+			if err := marshalRow("friend_requests", fr.Id, func(b []byte) dbRow {
+				return rowSingle(fr.Id, fr.Id, []any{fr.Status}, b)
+			}, fr); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	if need("favorites") {
+		for _, f := range s.Favorites {
+			if f == nil || f.Id == "" {
+				continue
+			}
+			if err := marshalRow("favorites", f.Id, func(b []byte) dbRow {
+				return rowSingle(f.Id, f.Id, []any{f.UserId}, b)
+			}, f); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	if need("files") {
+		for _, f := range s.Files {
+			if f == nil || f.Id == "" {
+				continue
+			}
+			if err := marshalRow("files", f.Id, func(b []byte) dbRow {
+				return rowSingle(f.Id, f.Id, []any{f.UploaderId}, b)
+			}, f); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	if need("login_sessions") {
+		for uid, list := range s.LoginSessions {
+			for _, ls := range list {
+				if ls == nil || ls.Id == "" {
+					continue
+				}
+				key := uid + "\x00" + ls.Id
+				if err := marshalRow("login_sessions", key, func(b []byte) dbRow {
+					return rowSession(uid, ls.Id, b)
+				}, ls); err != nil {
+					return nil, 0, err
+				}
 			}
 		}
 	}
@@ -1125,15 +1185,6 @@ func (s *DataStore) flushDBSnapshot(snap *dbSnapshot, version uint64) error {
 	var ops []dbOp
 	for _, td := range dbTableDefs {
 		cur := snap.rows[td.name]
-		if td.name == "messages" {
-			for _, row := range cur {
-				ops = append(ops, dbOp{td: td, upsert: true, row: row})
-			}
-			for key := range snap.removes {
-				ops = append(ops, dbOp{td: td, upsert: false, row: dbRow{key: key, pkArgs: []any{key}}})
-			}
-			continue
-		}
 		prev := s.savedRows.rows[td.name]
 		for key, row := range cur {
 			old, ok := prev[key]
@@ -1204,6 +1255,14 @@ func (s *DataStore) flushDBSnapshot(snap *dbSnapshot, version uint64) error {
 		return err
 	}
 	committed = true
+	// 已删除的行不再保留加密缓存，避免缓存随历史数据无限增长。
+	if s.payloadCache != nil {
+		for _, op := range ops {
+			if !op.upsert {
+				delete(s.payloadCache, op.td.name+"\x00"+op.row.key)
+			}
+		}
+	}
 	s.savedRows = snap
 	if version > s.savedSeq {
 		s.savedSeq = version
@@ -1226,6 +1285,7 @@ func (s *DataStore) SaveNow() {
 	if err := s.flushDBSnapshot(snap, ver); err != nil {
 		fmt.Fprintf(os.Stderr, "[DataStore] 严重：数据库写入失败（%v），本次变更未持久化，将在下次保存时重试\n", err)
 		s.requeueMsgPending(snap.requeue)
+		s.MarkDirty()
 	}
 }
 
@@ -1241,14 +1301,39 @@ func (s *DataStore) saveNowLocked() {
 	if err := s.flushDBSnapshot(snap, ver); err != nil {
 		fmt.Fprintf(os.Stderr, "[DataStore] 严重：数据库写入失败（%v），本次变更未持久化，将在下次保存时重试\n", err)
 		s.requeueMsgPendingLocked(snap.requeue)
+		s.MarkDirty()
 	}
 }
 
+// MarkDirty 标记「所有表」需要在下次落盘时重建快照（保守路径，兼容无法确定改了哪张表的调用方）。
 func (s *DataStore) MarkDirty() {
+	s.markDirty(nil)
+}
+
+// MarkDirtyOf 只标记指定表为脏：消息等高频写入只重建对应表，显著降低 CPU 与内存分配。
+func (s *DataStore) MarkDirtyOf(tables ...string) {
+	if len(tables) == 0 {
+		s.MarkDirty()
+		return
+	}
+	s.markDirty(tables)
+}
+
+func (s *DataStore) markDirty(tables []string) {
 	s.dirtyMu.Lock()
 	defer s.dirtyMu.Unlock()
 	if s.closing {
 		return
+	}
+	if len(tables) == 0 {
+		s.dirtyAll = true
+	} else if !s.dirtyAll {
+		if s.dirtyTables == nil {
+			s.dirtyTables = make(map[string]bool, len(tables))
+		}
+		for _, t := range tables {
+			s.dirtyTables[t] = true
+		}
 	}
 	if s.dirtyTimer == nil {
 		s.dirtyTimer = time.AfterFunc(750*time.Millisecond, func() {
@@ -1263,7 +1348,24 @@ func (s *DataStore) MarkDirty() {
 	}
 }
 
+// takeDirtyTables 取出并清空本轮脏表标记；all=true 表示所有表都要重建。
+func (s *DataStore) takeDirtyTables() (all bool, set map[string]bool) {
+	s.dirtyMu.Lock()
+	defer s.dirtyMu.Unlock()
+	all = s.dirtyAll
+	set = s.dirtyTables
+	s.dirtyAll = false
+	s.dirtyTables = nil
+	return
+}
+
 func (s *DataStore) Close() {
+	s.persistMu.Lock()
+	if s.closed {
+		s.persistMu.Unlock()
+		return
+	}
+	s.persistMu.Unlock()
 	s.dirtyMu.Lock()
 	s.closing = true
 	if s.dirtyTimer != nil {

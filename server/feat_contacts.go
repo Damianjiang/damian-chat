@@ -863,7 +863,7 @@ func (a *App) handleUpdateConversation(w http.ResponseWriter, r *http.Request) {
 			a.Store.MarkRead(id, me)
 			broadcastRead = true
 		}
-		a.Store.MarkDirty()
+		a.Store.MarkDirtyOf("conversations")
 		uf2 := a.Store.ConvFlagsFor(conv, me)
 		unread := a.Store.UnreadFor(id, me)
 		a.Store.Unlock()
@@ -930,7 +930,7 @@ func (a *App) handleUpdateConversation(w http.ResponseWriter, r *http.Request) {
 		a.Store.MarkRead(id, me)
 		broadcastRead = true
 	}
-	a.Store.MarkDirty()
+	a.Store.MarkDirtyOf("conversations")
 
 	uf2 := a.Store.ConvFlagsFor(conv, me)
 	pinned, muted, folded := uf2.Pinned, uf2.Muted, uf2.Folded
